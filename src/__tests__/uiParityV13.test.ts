@@ -20,10 +20,11 @@ describe('v1.3 quiz focus UI', () => {
 });
 
 describe('v1.3 course and lesson analytics', () => {
-  test('mixed Kotoba is a flat action row with the 90 percent rule', () => {
+  test('mixed Kotoba is a flat action row with the admin pass-threshold rule (default 90)', () => {
     const source = read('app/courses/CourseClientWrapper.tsx');
     assert.match(source, /Latihan Campuran/);
-    assert.match(source, /minimal 90%/);
+    assert.match(source, /minimal \{pass\}%/);
+    assert.match(read('lib/settings.ts'), /passThreshold: 90/);
     assert.doesNotMatch(source, /mixed-subrows/);
   });
   test('lesson detail replaces raw previews with progress and analysis', () => {

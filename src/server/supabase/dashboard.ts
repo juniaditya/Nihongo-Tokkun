@@ -3,8 +3,9 @@ import 'server-only';
 
 import { getSupabaseClient } from './client';
 import { getLearningSummary } from './learning';
+import { getAppSettings, getStudyLevel } from './settings';
 import type { DashboardSummary, LearningCategory } from '@/lib/types';
-import { flashcardUnitKey, sectionProgressKey } from '@/lib/levels';
+import { LEGACY_LEVEL, flashcardUnitKey, sectionProgressKey } from '@/lib/levels';
 
 const BUNPOU_SECTIONS = ['arti_fungsi', 'bentuk_koneksi', 'perbedaan_grammar', 'penggunaan_kalimat'] as const;
 
@@ -19,9 +20,11 @@ function best(summary: Awaited<ReturnType<typeof getLearningSummary>>, lessonId:
  */
 export async function getDashboardSummary(): Promise<DashboardSummary> {
   const sb = getSupabaseClient();
-  const [learning, lessonsRes, questionsCnt, flashcardsCnt, passagesCnt] = await Promise.all([
+  const [{ passThreshold: pass }, studyLevel, learning, lessonsRes, questionsCnt, flashcardsCnt, passagesCnt] = await Promise.all([
+    getAppSettings(),
+    getStudyLevel(),
     getLearningSummary(),
-    sb.from('lessons').select('id, category, lesson_number'),
+    sb.from('lessons').select('id, category, lesson_number, courses(code)'),
     sb.from('questions').select('*', { count: 'exact', head: true }),
     sb.from('flashcards').select('*', { count: 'exact', head: true }),
     sb.from('passages').select('*', { count: 'exact', head: true }),
@@ -32,7 +35,12 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
   if (flashcardsCnt.error) throw new Error(`[getDashboardSummary:flashcards] ${flashcardsCnt.error.message}`);
   if (passagesCnt.error) throw new Error(`[getDashboardSummary:passages] ${passagesCnt.error.message}`);
 
-  const lessons = (lessonsRes.data ?? []) as Array<{ id: string; category: LearningCategory; lesson_number: number }>;
+  type LessonRow = { id: string; category: LearningCategory; lesson_number: number; courses?: { code?: string } | Array<{ code?: string }> | null };
+  // Unit mastery counts only the lessons of the user's study level.
+  const lessons = ((lessonsRes.data ?? []) as unknown as LessonRow[]).filter((l) => {
+    const course = Array.isArray(l.courses) ? l.courses[0] : l.courses;
+    return (course?.code ?? LEGACY_LEVEL) === studyLevel;
+  });
   const lessonsByCategory = {
     kotoba: lessons.filter((l) => l.category === 'kotoba').length,
     bunpou: lessons.filter((l) => l.category === 'bunpou').length,
@@ -51,18 +59,18 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
       const reading = best(learning, lesson.id, 'cara_baca');
       const mixed = best(learning, lesson.id, 'mixed');
       const legacyMixedPassed = ['penggunaan', 'yohou', 'ruigigo']
-        .every((section) => (best(learning, lesson.id, section) ?? -1) >= 90);
-      const mixedPassed = mixed != null ? mixed >= 90 : legacyMixedPassed;
-      const mastered = (arti ?? -1) >= 90 && (reading ?? -1) >= 90 && mixedPassed;
+        .every((section) => (best(learning, lesson.id, section) ?? -1) >= pass);
+      const mixedPassed = mixed != null ? mixed >= pass : legacyMixedPassed;
+      const mastered = (arti ?? -1) >= pass && (reading ?? -1) >= pass && mixedPassed;
       if (mastered) mastery.kotoba.mastered += 1;
     } else if (lesson.category === 'bunpou') {
       const values = BUNPOU_SECTIONS.map((section) => best(learning, lesson.id, section)).filter((v): v is number => v != null);
       const flash = learning.completion.byFlashcardUnit[flashcardUnitKey(lesson.id)]?.bestScore;
       if (flash != null) values.push(Number(flash));
-      if (values.length && Math.round(values.reduce((a, b) => a + b, 0) / values.length) >= 90) mastery.bunpou.mastered += 1;
+      if (values.length && Math.round(values.reduce((a, b) => a + b, 0) / values.length) >= pass) mastery.bunpou.mastered += 1;
     } else {
       const dokkai = best(learning, lesson.id, 'sesi');
-      if (dokkai != null && dokkai >= 90) mastery.dokkai.mastered += 1;
+      if (dokkai != null && dokkai >= pass) mastery.dokkai.mastered += 1;
     }
   }
 

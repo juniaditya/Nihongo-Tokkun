@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TTS_MUTED_KEY, TTS_VOICE_KEY, readTtsAutoPlay, readTtsRate } from '@/lib/ttsPrefs';
 
 interface TtsButtonProps {
   text: string;
@@ -12,8 +13,6 @@ interface TtsButtonProps {
   showSettings?: boolean;
 }
 
-const TTS_MUTED_KEY = 'nihongo-tokkun-tts-muted';
-const TTS_VOICE_KEY = 'nihongo-tokkun-tts-voice';
 
 function normalizeSpeechText(value: string) {
   return value
@@ -86,7 +85,7 @@ export function TtsButton({
 
     const utterance = new SpeechSynthesisUtterance(clean);
     utterance.lang = 'ja-JP';
-    utterance.rate = 0.9;
+    utterance.rate = readTtsRate();
     utterance.pitch = 1;
     const voice = preferredJapaneseVoice(voices, selectedVoiceUri);
     if (voice) utterance.voice = voice;
@@ -104,7 +103,7 @@ export function TtsButton({
   }, [supported, text]);
 
   useEffect(() => {
-    if (!autoPlay || autoPlayKey == null || disabled || muted || !prefsReady || !supported) return;
+    if (!autoPlay || autoPlayKey == null || disabled || muted || !prefsReady || !supported || !readTtsAutoPlay()) return;
     const key = String(autoPlayKey);
     if (!key || lastAutoPlayKeyRef.current === key) return;
     lastAutoPlayKeyRef.current = key;

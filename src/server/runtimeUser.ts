@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { cache } from 'react';
 import { createAuthServerClient } from './supabase/authServer';
 import { getSupabaseClient } from './supabase/client';
 
@@ -9,9 +10,12 @@ export type RuntimeProfile = {
   displayName: string;
   role: 'admin' | 'user';
   email: string;
+  /** Saved JLPT level choice (profiles.study_level); null until the user picks one. */
+  studyLevel: string | null;
 };
 
-async function resolveRuntimeProfile(optional: boolean): Promise<RuntimeProfile | null> {
+// Deduplicated per request: layout, pages and API helpers all read the same profile.
+const resolveRuntimeProfile = cache(async (optional: boolean): Promise<RuntimeProfile | null> => {
   const auth = await createAuthServerClient();
   const { data, error } = await auth.auth.getClaims();
   const claims = error ? null : data?.claims;
@@ -25,7 +29,7 @@ async function resolveRuntimeProfile(optional: boolean): Promise<RuntimeProfile 
   const admin = getSupabaseClient();
   const { data: profile, error: profileError } = await admin
     .from('profiles')
-    .select('auth_user_id, username, role, email')
+    .select('auth_user_id, username, role, email, study_level')
     .eq('auth_user_id', authUserId)
     .maybeSingle();
 
@@ -46,8 +50,9 @@ async function resolveRuntimeProfile(optional: boolean): Promise<RuntimeProfile 
     displayName: username,
     role: profile.role === 'admin' ? 'admin' : 'user',
     email: String(profile.email || '').trim(),
+    studyLevel: profile.study_level ? String(profile.study_level) : null,
   };
-}
+});
 
 export async function getRuntimeProfile(): Promise<RuntimeProfile> {
   const profile = await resolveRuntimeProfile(false);

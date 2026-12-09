@@ -10,7 +10,8 @@ const read = (path: string) => readFileSync(join(root, 'src', path), 'utf8');
 
 describe('v1.5.1 Japanese TTS behavior', () => {
   test('shared TTS control uses browser speech synthesis with ja-JP, mute, and voice selection', () => {
-    const source = read('components/TtsButton.tsx');
+    // Storage keys live in lib/ttsPrefs.ts (shared with /settings).
+    const source = read('components/TtsButton.tsx') + read('lib/ttsPrefs.ts');
     assert.match(source, /speechSynthesis/);
     assert.match(source, /SpeechSynthesisUtterance/);
     assert.match(source, /ja-JP/);
