@@ -215,7 +215,28 @@ export interface CoursePageData {
   reviewQueue: ReviewQueueSummary;
 }
 
+export interface KotobaWeakWord {
+  id: string;
+  word: string;
+  reading: string;
+  meaning: string;
+  lessonId: string;
+  lessonNumber: number;
+  wrong: number;
+  total: number;
+}
+
+/** From the dashboard_kotoba_stats RPC (study level only). Null when the RPC is unavailable. */
+export interface KotobaDashboardStats {
+  /** Course kotoba cards at the study level: mastered = FSRS stability >= 21 days. */
+  vocab: { total: number; mastered: number; learning: number };
+  /** dueNow = course cards due for review now; the rest count since local midnight. */
+  today: { dueNow: number; cardsToday: number; answersToday: number };
+  weak: KotobaWeakWord[];
+}
+
 export interface DashboardSummary extends LearningSummary {
+  kotobaStats: KotobaDashboardStats | null;
   totalLessons: number;
   totalQuestions: number;
   totalFlashcards: number;

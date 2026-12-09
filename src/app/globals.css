@@ -4511,3 +4511,42 @@ body {
   .kotoba-row-actions { padding: 0 var(--space-2) var(--space-2); }
   .kotoba-save-bar { bottom: 64px; }
 }
+
+/* Dashboard: Hari ini, Progres Kosakata, Kata Lemah */
+.today-card {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4);
+  margin-bottom: var(--space-4); padding: var(--space-4) var(--space-5);
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--border)); border-radius: var(--radius-lg, 14px);
+  background: var(--primary-bg);
+}
+.today-main { min-width: 0; }
+.today-title { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: var(--fs-sm); font-weight: 800; color: var(--primary); text-transform: uppercase; letter-spacing: .04em; }
+.today-due { margin: 0; font-size: var(--fs-lg); color: var(--ink); }
+.today-due strong { font-size: 1.4em; font-weight: 800; }
+.today-sub { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--ink-soft); }
+.today-actions .btn-primary { display: inline-flex; align-items: center; gap: 6px; }
+.vocab-headline { display: flex; align-items: baseline; gap: var(--space-2); margin: 0 0 var(--space-2); color: var(--ink-soft); }
+.vocab-headline strong { font-size: var(--fs-lg); color: var(--ink); }
+.vocab-headline .mastery-pct { margin-left: auto; }
+.vocab-bar { display: flex; height: 12px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-2); }
+.vocab-seg.is-mastered { background: var(--success); }
+.vocab-seg.is-learning { background: color-mix(in srgb, var(--primary) 55%, transparent); }
+.vocab-legend { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-3) 0 0; padding: 0; list-style: none; font-size: var(--fs-xs); color: var(--ink-soft); }
+.vocab-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.vocab-legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--surface-2); border: 1px solid var(--border); }
+.vocab-legend i.is-mastered { background: var(--success); border-color: transparent; }
+.vocab-legend i.is-learning { background: color-mix(in srgb, var(--primary) 55%, transparent); border-color: transparent; }
+.weak-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.weak-row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-2) var(--space-2); border-radius: var(--radius-sm); color: var(--ink); text-decoration: none; }
+.weak-row:hover { background: var(--surface-hover); }
+.weak-word { font-weight: 700; }
+.weak-word span { font-weight: 500; color: var(--ink-soft); }
+.weak-meaning { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink-soft); }
+.weak-stat { font-size: var(--fs-xs); font-weight: 700; color: var(--danger); white-space: nowrap; }
+@media (max-width: 767px) {
+  .today-card { padding: var(--space-4); }
+  .today-actions, .today-actions .btn-primary { width: 100%; justify-content: center; }
+  .weak-row { grid-template-columns: 1fr auto; }
+  .weak-meaning { grid-column: 1; grid-row: 2; }
+  .weak-stat { grid-row: 1 / span 2; grid-column: 2; }
+}

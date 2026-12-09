@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Award, CalendarDays, ChevronLeft, ChevronRight, Clock3, History, Layers3, LayoutDashboard, Target, Zap, X } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, Award, BookOpenCheck, CalendarDays, ChevronLeft, ChevronRight, Clock3, History, Layers3, LayoutDashboard, Repeat, Sparkles, Target, Zap, X } from "lucide-react";
 import { groupWrongReasons } from "@/lib/wrongReasons";
 import { daysUntilExam, formatExamDate } from "@/lib/settings";
 import { useAppSettings } from "@/components/AppSettingsProvider";
-import type { DashboardSummary, DailyActivity, LearningCategory } from "@/lib/types";
+import type { DashboardSummary, DailyActivity, KotobaDashboardStats, LearningCategory } from "@/lib/types";
 
 const MONTHS = [
   "Januari", "Februari", "Maret", "April", "Mei", "Juni",
@@ -57,6 +58,7 @@ export function DashboardClient({ summary }: { summary: DashboardSummary }) {
 
   const { settings } = useAppSettings();
   const hardQuestions = summary.hardQuestions.filter((hq) => (settings.enabledCategories as string[]).includes(hq.kategori));
+  const kotobaOn = (settings.enabledCategories as string[]).includes("kotoba");
   const daysLeft = daysUntilExam(settings.examDate, now);
   const examSub = [`Ujian JLPT ${settings.examLevel} — ${formatExamDate(settings.examDate)}`, settings.examLabel.trim()].filter(Boolean).join(" · ");
 
@@ -77,6 +79,8 @@ export function DashboardClient({ summary }: { summary: DashboardSummary }) {
         )}
         <div className="countdown-sub">{examSub}</div>
       </div>
+
+      {kotobaOn && summary.kotobaStats && <TodayCard stats={summary.kotobaStats} />}
 
       <div className="metrics-grid dashboard-metrics">
         <Metric label="Streak" value={`${summary.overview.currentStreak} Hari`} icon={<Zap size={18} />} />
@@ -139,6 +143,8 @@ export function DashboardClient({ summary }: { summary: DashboardSummary }) {
         </div>
       </section>
 
+      {kotobaOn && summary.kotobaStats && <VocabProgress stats={summary.kotobaStats} />}
+
       <section className="chart-card dashboard-performance-card dashboard-section">
         <h3 className="dashboard-section-title"><Zap size={17} aria-hidden="true" /> Performa Belajar</h3>
         <div className="stat-row">
@@ -159,6 +165,8 @@ export function DashboardClient({ summary }: { summary: DashboardSummary }) {
           </div>
         )}
       </section>
+
+      {kotobaOn && summary.kotobaStats && <WeakWords words={summary.kotobaStats.weak} />}
 
       <section className="chart-card dashboard-section">
         <h3 className="dashboard-section-title"><AlertTriangle size={17} aria-hidden="true" /> Soal yang Sering Salah</h3>
@@ -243,6 +251,88 @@ function ActivityDialog({ day: selectedDay, onClose }: { day: DailyActivity; onC
             </div>
           </div>
         </div>
+  );
+}
+
+function TodayCard({ stats }: { stats: KotobaDashboardStats }) {
+  const { dueNow, cardsToday, answersToday } = stats.today;
+  const doneToday = cardsToday + answersToday;
+  return (
+    <section className="today-card" aria-labelledby="today-title">
+      <div className="today-main">
+        <h3 id="today-title" className="today-title"><Sparkles size={16} aria-hidden="true" /> Hari ini</h3>
+        {dueNow > 0 ? (
+          <p className="today-due"><strong>{dueNow.toLocaleString("id-ID")}</strong> kartu kotoba siap di-review</p>
+        ) : (
+          <p className="today-due">Tidak ada kartu jatuh tempo. Saatnya belajar kata baru!</p>
+        )}
+        <p className="today-sub">
+          {doneToday > 0
+            ? `Sudah ${cardsToday.toLocaleString("id-ID")} kartu dan ${answersToday.toLocaleString("id-ID")} soal hari ini.`
+            : "Belum ada latihan hari ini."}
+        </p>
+      </div>
+      <div className="today-actions">
+        {dueNow > 0
+          ? <Link className="btn-primary" href="/review"><Repeat size={16} aria-hidden="true" /> Mulai Review</Link>
+          : <Link className="btn-primary" href="/courses"><BookOpenCheck size={16} aria-hidden="true" /> Buka Kursus</Link>}
+      </div>
+    </section>
+  );
+}
+
+function VocabProgress({ stats }: { stats: KotobaDashboardStats }) {
+  const { total, mastered, learning } = stats.vocab;
+  const fresh = Math.max(0, total - mastered - learning);
+  const pct = (n: number) => (total ? (n / total) * 100 : 0);
+  return (
+    <section className="chart-card dashboard-section" aria-labelledby="vocab-title">
+      <h3 id="vocab-title" className="dashboard-section-title">
+        <BookOpenCheck size={17} aria-hidden="true" /> Progres Kosakata
+        <span className="dashboard-section-hint">dikuasai = stabil ≥ 21 hari</span>
+      </h3>
+      <p className="vocab-headline">
+        <strong>{mastered.toLocaleString("id-ID")}</strong> / {total.toLocaleString("id-ID")} kata dikuasai
+        <span className="mastery-pct">{total ? Math.round(pct(mastered)) : 0}%</span>
+      </p>
+      <div
+        className="vocab-bar"
+        role="img"
+        aria-label={`${mastered} dikuasai, ${learning} sedang dipelajari, ${fresh} belum dipelajari dari ${total} kata`}
+      >
+        <span className="vocab-seg is-mastered" style={{ width: `${pct(mastered)}%` }} />
+        <span className="vocab-seg is-learning" style={{ width: `${pct(learning)}%` }} />
+      </div>
+      <ul className="vocab-legend">
+        <li><i className="is-mastered" aria-hidden="true" /> Dikuasai {mastered.toLocaleString("id-ID")}</li>
+        <li><i className="is-learning" aria-hidden="true" /> Sedang dipelajari {learning.toLocaleString("id-ID")}</li>
+        <li><i aria-hidden="true" /> Belum {fresh.toLocaleString("id-ID")}</li>
+      </ul>
+    </section>
+  );
+}
+
+function WeakWords({ words }: { words: KotobaDashboardStats["weak"] }) {
+  return (
+    <section className="chart-card dashboard-section" aria-labelledby="weak-title">
+      <h3 id="weak-title" className="dashboard-section-title">
+        <AlertTriangle size={17} aria-hidden="true" /> Kata Lemah
+        <span className="dashboard-section-hint">dari kuis + flashcard</span>
+      </h3>
+      {words.length ? (
+        <ul className="weak-list">
+          {words.map((w) => (
+            <li key={w.id}>
+              <Link className="weak-row" href={`/lessons/${w.lessonId}`}>
+                <span className="weak-word" lang="ja">{w.word}{w.reading && w.reading !== w.word ? <span>（{w.reading}）</span> : null}</span>
+                <span className="weak-meaning">{w.meaning}</span>
+                <span className="weak-stat">{w.wrong}× salah dari {w.total} · Lesson {w.lessonNumber}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted">Belum ada kata yang salah 2 kali atau lebih. Mantap!</p>}
+    </section>
   );
 }
 
