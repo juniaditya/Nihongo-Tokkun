@@ -26,8 +26,15 @@ describe('settings', () => {
   test('parseAppSettingsInput accepts valid input and trims the label', () => {
     assert.deepEqual(
       parseAppSettingsInput({ examLevel: 'N1', examDate: '2027-07-04', examLabel: '  Juli  ', passThreshold: '85' }),
-      { examLevel: 'N1', examDate: '2027-07-04', examLabel: 'Juli', passThreshold: 85 },
+      { examLevel: 'N1', examDate: '2027-07-04', examLabel: 'Juli', passThreshold: 85, enabledCategories: ['kotoba', 'bunpou', 'dokkai'] },
     );
+  });
+
+  test('enabledCategories: canonical order, at least one, known names only', () => {
+    const base = { ...DEFAULT_APP_SETTINGS };
+    assert.deepEqual(parseAppSettingsInput({ ...base, enabledCategories: ['dokkai', 'kotoba', 'kotoba'] }).enabledCategories, ['kotoba', 'dokkai']);
+    assert.throws(() => parseAppSettingsInput({ ...base, enabledCategories: [] }), /Minimal satu/);
+    assert.throws(() => parseAppSettingsInput({ ...base, enabledCategories: ['kotoba', 'kanji'] }), /Kategori/);
   });
 
   test('parseAppSettingsInput rejects bad values', () => {

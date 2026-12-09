@@ -1,9 +1,9 @@
 import { getLessonById } from '@/server/supabase/content';
 import { getLessonAnalysis } from '@/server/supabase/lessonAnalysis';
-import { getAppSettings } from '@/server/supabase/settings';
+import { getAppSettings, isCategoryEnabled } from '@/server/supabase/settings';
 import Link from 'next/link';
 import { groupWrongReasons, wrongReasonLabel } from '@/lib/wrongReasons';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import {
   AlertTriangle,
   BarChart3,
@@ -52,6 +52,7 @@ export default async function LessonPage({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const lesson = await getLessonById(id);
   if (!lesson) notFound();
+  if (!(await isCategoryEnabled(lesson.category))) redirect('/courses');
   const [analysis, { passThreshold: pass }] = await Promise.all([getLessonAnalysis(lesson), getAppSettings()]);
 
   const categoryLabel = lesson.category === 'kotoba' ? '言葉 Kotoba' : lesson.category === 'bunpou' ? '文法 Bunpou' : '読解 Dokkai';

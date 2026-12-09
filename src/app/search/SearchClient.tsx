@@ -13,7 +13,10 @@ export function SearchClient({ cards }: { cards: SearchCard[] }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [openKey, setOpenKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { studyLevel } = useAppSettings();
+  const { studyLevel, settings } = useAppSettings();
+  const enabled = settings.enabledCategories as string[];
+  const filters = ([['all', 'Semua'], ['kotoba', 'Kotoba'], ['bunpou', 'Bunpou']] as Array<[Filter, string]>)
+    .filter(([key]) => key === 'all' || enabled.includes(key));
 
   useEffect(() => {
     // Autofocus only where there is a hardware keyboard; on touch devices it would pop up the keyboard.
@@ -23,8 +26,8 @@ export function SearchClient({ cards }: { cards: SearchCard[] }) {
   const results = useMemo(() => {
     const q = query.trim().toLocaleLowerCase('ja-JP');
     // Only cards of the user's study level (legacy rows without a level belong to N2).
-    let list = cards.filter((x) => (x.level ?? LEGACY_LEVEL) === studyLevel);
-    if (filter !== 'all') list = list.filter((x) => x.category === filter);
+    let list = cards.filter((x) => enabled.includes(x.category) && (x.level ?? LEGACY_LEVEL) === studyLevel);
+    if (filter !== 'all' && enabled.includes(filter)) list = list.filter((x) => x.category === filter);
     if (q) {
       list = list.filter((item) => {
         const haystack = [item.front, ...item.fields.map((f) => f.value)].join('\n').toLocaleLowerCase('ja-JP');
@@ -39,7 +42,7 @@ export function SearchClient({ cards }: { cards: SearchCard[] }) {
       }
       return a.front.localeCompare(b.front, 'ja');
     });
-  }, [cards, query, filter, studyLevel]);
+  }, [cards, query, filter, studyLevel, enabled]);
 
   const shown = results.slice(0, 200);
 
@@ -58,11 +61,11 @@ export function SearchClient({ cards }: { cards: SearchCard[] }) {
           placeholder="Cari kata (mis. 頑張る), arti, atau pola…"
         />
       </div>
-      <div className="search-filter-row" role="group" aria-label="Filter kategori">
-        {([['all', 'Semua'], ['kotoba', 'Kotoba'], ['bunpou', 'Bunpou']] as Array<[Filter, string]>).map(([key, label]) => (
+      {filters.length > 2 && <div className="search-filter-row" role="group" aria-label="Filter kategori">
+        {filters.map(([key, label]) => (
           <button key={key} type="button" className={`search-filter-chip ${filter === key ? 'active' : ''}`} aria-pressed={filter === key} onClick={() => { setFilter(key); setOpenKey(null); }}>{label}</button>
         ))}
-      </div>
+      </div>}
 
       {results.length === 0 ? (
         <div className="search-empty" role="status">{query ? `Tidak ada kartu ${studyLevel} yang cocok dengan “${query}”.` : `Belum ada kartu ${studyLevel} yang dapat dicari.`}</div>

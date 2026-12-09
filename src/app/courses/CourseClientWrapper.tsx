@@ -104,9 +104,15 @@ export default function CourseClientWrapper({
   const [activeTab, setActiveTab] = useState<Tab>("semua");
   const levels = [...new Set(lessons.map((l) => l.level ?? LEGACY_LEVEL))].sort((a, b) => levelRank(a) - levelRank(b));
   // The level is the user's saved study level (profile), shared with Settings, Search and Dashboard.
-  const { studyLevel: activeLevel, setStudyLevel, levelPending } = useAppSettings();
+  const { studyLevel: activeLevel, setStudyLevel, levelPending, settings } = useAppSettings();
+  // Categories hidden by the admin (Pengaturan Admin → Kategori aktif) are left out entirely.
+  const enabled = settings.enabledCategories as string[];
+  const tabs = ([['semua', 'Semua'], ['kotoba', '語 Kotoba'], ['bunpou', '法 Bunpou'], ['dokkai', '読 Dokkai']] as Array<[Tab, string]>)
+    .filter(([key]) => key === 'semua' || enabled.includes(key));
+  const currentTab: Tab = activeTab === 'semua' || enabled.includes(activeTab) ? activeTab : 'semua';
+  const bunpouEnabled = enabled.includes('bunpou');
   const filtered = lessons.filter((l) =>
-    (l.level ?? LEGACY_LEVEL) === activeLevel && (activeTab === "semua" || l.category === activeTab));
+    enabled.includes(l.category) && (l.level ?? LEGACY_LEVEL) === activeLevel && (currentTab === "semua" || l.category === currentTab));
 
   return (
     <div className="panel fade-in">
@@ -131,7 +137,7 @@ export default function CourseClientWrapper({
       <div className="chart-card personal-material-review-card">
         <div className="review-course-head">
           <h3><Layers3 size={17} /> Materi Tambahan Pribadi</h3>
-          <p className="muted">Kotoba dan bunpou yang kamu simpan saat Latihan Campuran atau Dokkai hanya tersedia untuk akunmu.</p>
+          <p className="muted">{bunpouEnabled ? "Kotoba dan bunpou" : "Kotoba"} yang kamu simpan saat latihan hanya tersedia untuk akunmu.</p>
         </div>
         <div className="personal-material-review-grid">
           <div className="personal-material-review-item">
@@ -141,20 +147,22 @@ export default function CourseClientWrapper({
             </div>
             <Link className="btn-primary" href="/review/kotoba-tambahan">Pelajari Kotoba Baru</Link>
           </div>
-          <div className="personal-material-review-item">
-            <div>
-              <strong>Bunpou Tambahan</strong>
-              <p>{userMaterials.bunpouTotal} kartu pribadi · review manual, terpisah dari FSRS Kotoba</p>
+          {bunpouEnabled && (
+            <div className="personal-material-review-item">
+              <div>
+                <strong>Bunpou Tambahan</strong>
+                <p>{userMaterials.bunpouTotal} kartu pribadi · review manual, terpisah dari FSRS Kotoba</p>
+              </div>
+              <Link className="btn-ghost" href="/review/bunpou-tambahan">Review Bunpou</Link>
             </div>
-            <Link className="btn-ghost" href="/review/bunpou-tambahan">Review Bunpou</Link>
-          </div>
+          )}
         </div>
       </div>
 
       <div className="course-header-row">
         <div>
           <h2 className="panel-title course-title"><BookOpen size={22} aria-hidden="true" /> Kursus</h2>
-          <p className="muted">Pilih level, kategori, lalu latihan yang ingin dikerjakan.</p>
+          <p className="muted">{tabs.length > 2 ? "Pilih level, kategori, lalu latihan yang ingin dikerjakan." : "Pilih lesson dan latihan yang ingin dikerjakan."}</p>
         </div>
         <div className="course-filters">
           {levels.length > 1 && (
@@ -167,11 +175,13 @@ export default function CourseClientWrapper({
               </div>
             </div>
           )}
-          <div className="category-tab-bar" role="group" aria-label="Kategori">
-            {([['semua', 'Semua'], ['kotoba', '語 Kotoba'], ['bunpou', '法 Bunpou'], ['dokkai', '読 Dokkai']] as Array<[Tab, string]>).map(([key, label]) => (
-              <button key={key} type="button" className={`cat-tab-btn ${activeTab === key ? "active" : ""}`} aria-pressed={activeTab === key} onClick={() => setActiveTab(key)}>{label}</button>
-            ))}
-          </div>
+          {tabs.length > 2 && (
+            <div className="category-tab-bar" role="group" aria-label="Kategori">
+              {tabs.map(([key, label]) => (
+                <button key={key} type="button" className={`cat-tab-btn ${currentTab === key ? "active" : ""}`} aria-pressed={currentTab === key} onClick={() => setActiveTab(key)}>{label}</button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -182,7 +192,7 @@ export default function CourseClientWrapper({
           ))}
         </div>
       ) : (
-        <div className="empty-state compact-empty"><p>Belum ada materi {activeTab === "semua" ? "" : `${activeTab} `}untuk level {activeLevel}.</p></div>
+        <div className="empty-state compact-empty"><p>Belum ada materi {currentTab === "semua" ? "" : `${currentTab} `}untuk level {activeLevel}.</p></div>
       )}
     </div>
   );

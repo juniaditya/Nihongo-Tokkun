@@ -56,6 +56,7 @@ export function DashboardClient({ summary }: { summary: DashboardSummary }) {
   }, [calendarCursor, summary.dailyActivity]);
 
   const { settings } = useAppSettings();
+  const hardQuestions = summary.hardQuestions.filter((hq) => (settings.enabledCategories as string[]).includes(hq.kategori));
   const daysLeft = daysUntilExam(settings.examDate, now);
   const examSub = [`Ujian JLPT ${settings.examLevel} — ${formatExamDate(settings.examDate)}`, settings.examLabel.trim()].filter(Boolean).join(" · ");
 
@@ -123,7 +124,7 @@ export function DashboardClient({ summary }: { summary: DashboardSummary }) {
       <section className="chart-card dashboard-section">
         <h3 className="dashboard-section-title"><Award size={17} aria-hidden="true" /> Penguasaan Unit per Kategori <span className="dashboard-section-hint">skor ≥ {settings.passThreshold}%</span></h3>
         <div className="mastery-list">
-          {(Object.keys(CATEGORY_META) as LearningCategory[]).map((cat) => {
+          {(Object.keys(CATEGORY_META) as LearningCategory[]).filter((cat) => (settings.enabledCategories as string[]).includes(cat)).map((cat) => {
             const m = summary.categoryMastery[cat];
             return (
               <div key={cat}>
@@ -161,9 +162,9 @@ export function DashboardClient({ summary }: { summary: DashboardSummary }) {
 
       <section className="chart-card dashboard-section">
         <h3 className="dashboard-section-title"><AlertTriangle size={17} aria-hidden="true" /> Soal yang Sering Salah</h3>
-        {summary.hardQuestions.length ? (
+        {hardQuestions.length ? (
           <div className="hard-list">
-            {summary.hardQuestions.slice(0, 10).map((hq) => (
+            {hardQuestions.slice(0, 10).map((hq) => (
               <div className="hard-row" key={hq.questionId}>
                 <span className="hard-pct dashboard-hard-red">{100 - hq.accuracy}% salah</span>
                 <div className="hard-info">

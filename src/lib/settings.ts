@@ -10,6 +10,14 @@ import type { JlptLevel } from './levels';
 export const SETTINGS_LEVELS: readonly JlptLevel[] = ['N5', 'N4', 'N3', 'N2', 'N1'];
 const LEGACY_LEVEL: JlptLevel = 'N2';
 
+export type StudyCategory = 'kotoba' | 'bunpou' | 'dokkai';
+export const STUDY_CATEGORIES: readonly StudyCategory[] = ['kotoba', 'bunpou', 'dokkai'];
+export const CATEGORY_LABELS: Record<StudyCategory, string> = { kotoba: 'Kotoba', bunpou: 'Bunpou', dokkai: 'Dokkai' };
+
+export function isStudyCategory(value: unknown): value is StudyCategory {
+  return typeof value === 'string' && (STUDY_CATEGORIES as readonly string[]).includes(value);
+}
+
 export type AppSettings = {
   /** JLPT level of the exam counted down on the dashboard. */
   examLevel: JlptLevel;
@@ -19,6 +27,8 @@ export type AppSettings = {
   examLabel: string;
   /** Minimum best score (%) for a section/lesson to count as passed. */
   passThreshold: number;
+  /** Categories shown to users. Hidden ones keep all their data. */
+  enabledCategories: StudyCategory[];
 };
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -26,6 +36,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   examDate: '2026-12-06',
   examLabel: '',
   passThreshold: 90,
+  enabledCategories: ['kotoba', 'bunpou', 'dokkai'],
 };
 
 export const PASS_THRESHOLD_MIN = 50;
@@ -59,7 +70,13 @@ export function parseAppSettingsInput(input: Record<string, unknown>): AppSettin
     throw new Error(`Nilai lulus harus bilangan bulat ${PASS_THRESHOLD_MIN}–${PASS_THRESHOLD_MAX}.`);
   }
 
-  return { examLevel, examDate, examLabel, passThreshold };
+  const rawCategories = Array.isArray(input.enabledCategories) ? input.enabledCategories : DEFAULT_APP_SETTINGS.enabledCategories;
+  if (!rawCategories.every(isStudyCategory)) throw new Error('Kategori tidak dikenal.');
+  // Canonical order, no duplicates.
+  const enabledCategories = STUDY_CATEGORIES.filter((c) => rawCategories.includes(c));
+  if (!enabledCategories.length) throw new Error('Minimal satu kategori harus aktif.');
+
+  return { examLevel, examDate, examLabel, passThreshold, enabledCategories };
 }
 
 /** Whole days from `today` (local midnight) until the exam date; negative once it has passed. */

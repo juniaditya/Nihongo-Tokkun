@@ -3,10 +3,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Activity, CalendarClock, ShieldCheck, Target } from "lucide-react";
+import { Activity, CalendarClock, LayoutGrid, ShieldCheck, Target } from "lucide-react";
 import { LEVELS } from "@/lib/levels";
 import {
+  CATEGORY_LABELS,
   EXAM_LABEL_MAX,
+  STUDY_CATEGORIES,
   PASS_THRESHOLD_MAX,
   PASS_THRESHOLD_MIN,
   daysUntilExam,
@@ -25,7 +27,8 @@ export function AdminSettingsForm({ initial }: { initial: AppSettings }) {
   const dirty = form.examLevel !== initial.examLevel
     || form.examDate !== initial.examDate
     || form.examLabel !== initial.examLabel
-    || form.passThreshold !== String(initial.passThreshold);
+    || form.passThreshold !== String(initial.passThreshold)
+    || form.enabledCategories.join() !== initial.enabledCategories.join();
 
   let validationError = "";
   try { parseAppSettingsInput(form); } catch (error) { validationError = error instanceof Error ? error.message : String(error); }
@@ -129,6 +132,27 @@ export function AdminSettingsForm({ initial }: { initial: AppSettings }) {
         <p className="settings-field-hint">
           Dipakai untuk status Tuntas di Kursus, syarat membuka Latihan Campuran, Penguasaan Unit di Dashboard,
           dan warna skor. Progres lama dinilai ulang dari skor terbaik yang tersimpan; tidak ada data yang diubah.
+        </p>
+      </section>
+
+      <section className="settings-card" aria-labelledby="admin-categories">
+        <h3 id="admin-categories" className="settings-card-title"><LayoutGrid size={17} aria-hidden="true" /> Kategori aktif</h3>
+        <div className="settings-check-row">
+          {STUDY_CATEGORIES.map((category) => (
+            <label key={category} className="settings-toggle">
+              <input
+                type="checkbox"
+                checked={form.enabledCategories.includes(category)}
+                onChange={(e) => update("enabledCategories", STUDY_CATEGORIES.filter((c) =>
+                  c === category ? e.target.checked : form.enabledCategories.includes(c)))}
+              />
+              <span>{CATEGORY_LABELS[category]}</span>
+            </label>
+          ))}
+        </div>
+        <p className="settings-field-hint">
+          Kategori yang tidak dicentang disembunyikan dari Kursus, Dashboard, dan Cari. Datanya tetap tersimpan
+          dan muncul lagi saat dicentang kembali.
         </p>
       </section>
 

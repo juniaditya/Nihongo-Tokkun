@@ -4,7 +4,7 @@ import { cache } from 'react';
 import { getSupabaseClient } from './client';
 import { getLessonIndex } from './lessonResolve';
 import { getRuntimeProfile } from '../runtimeUser';
-import { DEFAULT_APP_SETTINGS, isJlptLevel, resolveStudyLevel, type AppSettings } from '@/lib/settings';
+import { DEFAULT_APP_SETTINGS, STUDY_CATEGORIES, isJlptLevel, isStudyCategory, resolveStudyLevel, type AppSettings, type StudyCategory } from '@/lib/settings';
 import { LEGACY_LEVEL, levelRank, type JlptLevel } from '@/lib/levels';
 
 export { LEGACY_LEVEL };
@@ -14,6 +14,7 @@ type AppSettingsRow = {
   exam_date: string;
   exam_label: string | null;
   pass_threshold: number;
+  enabled_categories?: string[] | null;
 };
 
 function fromRow(row: AppSettingsRow | null): AppSettings {
@@ -23,6 +24,9 @@ function fromRow(row: AppSettingsRow | null): AppSettings {
     examDate: String(row.exam_date || DEFAULT_APP_SETTINGS.examDate).slice(0, 10),
     examLabel: String(row.exam_label ?? ''),
     passThreshold: Number(row.pass_threshold) || DEFAULT_APP_SETTINGS.passThreshold,
+    enabledCategories: (row.enabled_categories ?? []).filter(isStudyCategory).length
+      ? STUDY_CATEGORIES.filter((c) => (row.enabled_categories ?? []).includes(c))
+      : DEFAULT_APP_SETTINGS.enabledCategories,
   };
 }
 
@@ -33,7 +37,7 @@ function fromRow(row: AppSettingsRow | null): AppSettings {
 export const getAppSettings = cache(async (): Promise<AppSettings> => {
   const { data, error } = await getSupabaseClient()
     .from('app_settings')
-    .select('exam_level, exam_date, exam_label, pass_threshold')
+    .select('exam_level, exam_date, exam_label, pass_threshold, enabled_categories')
     .eq('id', 1)
     .maybeSingle();
   if (error) {
@@ -52,10 +56,11 @@ export async function saveAppSettings(settings: AppSettings, updatedBy: string):
       exam_date: settings.examDate,
       exam_label: settings.examLabel,
       pass_threshold: settings.passThreshold,
+      enabled_categories: settings.enabledCategories,
       updated_at: new Date().toISOString(),
       updated_by: updatedBy,
     })
-    .select('exam_level, exam_date, exam_label, pass_threshold')
+    .select('exam_level, exam_date, exam_label, pass_threshold, enabled_categories')
     .single();
   if (error) throw new Error(`[saveAppSettings] ${error.message}`);
   return fromRow(data as AppSettingsRow);
@@ -82,3 +87,9 @@ export const getStudyLevel = cache(async (): Promise<JlptLevel> => {
   const [profile, available] = await Promise.all([getRuntimeProfile(), getAvailableLevels()]);
   return resolveStudyLevel(profile.studyLevel, available);
 });
+
+/** Whether a lesson category is visible to users (admin setting). */
+export async function isCategoryEnabled(category: string): Promise<boolean> {
+  const { enabledCategories } = await getAppSettings();
+  return isStudyCategory(category) && enabledCategories.includes(category as StudyCategory);
+}

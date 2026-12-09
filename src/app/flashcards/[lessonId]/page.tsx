@@ -1,4 +1,5 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
+import { isCategoryEnabled } from '@/server/supabase/settings';
 import { getFlashcardSessionForLesson } from '@/server/supabase/flashcards';
 import { FlashcardShell } from '@/features/flashcards/FlashcardShell';
 
@@ -8,5 +9,6 @@ export default async function FlashcardLessonPage({ params }: { params: Promise<
   const { lessonId } = await params;
   const session = await getFlashcardSessionForLesson(lessonId);
   if (!session) notFound();
+  if (!(await isCategoryEnabled(session.lesson.category))) redirect('/courses');
   return <FlashcardShell session={session} />;
 }

@@ -1,5 +1,6 @@
 import { getQuizSession } from "@/server/supabase/quiz";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { isCategoryEnabled } from "@/server/supabase/settings";
 import { QuizShell } from "@/features/quiz/QuizShell";
 import type { Metadata } from "next";
 
@@ -12,8 +13,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { lessonId } = await params;
   const session = await getQuizSession(lessonId);
-  if (!session) return { title: "Quiz — 日本語特訓 N2" };
-  return { title: `Quiz: ${session.lesson.label} — 日本語特訓 N2` };
+  if (!session) return { title: "Quiz — 日本語特訓" };
+  return { title: `Quiz${session.lesson.label ? `: ${session.lesson.label}` : ""} — 日本語特訓` };
 }
 
 export default async function QuizPage({
@@ -29,5 +30,7 @@ export default async function QuizPage({
 
   const session = await getQuizSession(lessonId, mixedMode ? null : section ?? null, mixedMode);
   if (!session) notFound();
+  // Hidden category (Pengaturan Admin → Kategori aktif): back to Kursus.
+  if (!(await isCategoryEnabled(session.lesson.category))) redirect("/courses");
   return <QuizShell session={session} />;
 }

@@ -4434,3 +4434,4 @@ body {
   .settings-card { padding: var(--space-4); }
   .settings-segment .level-switch-btn { min-height: var(--control-h-touch); }
 }
+.settings-check-row { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
