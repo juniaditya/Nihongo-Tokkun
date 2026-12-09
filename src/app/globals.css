@@ -4558,3 +4558,11 @@ body {
 .result-breakdown li { display: grid; grid-template-columns: 7em 1fr auto; align-items: center; gap: var(--space-3); font-size: var(--fs-sm); color: var(--ink); }
 .result-breakdown-track { height: 8px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-2); }
 .result-breakdown-track i { display: block; height: 100%; background: var(--primary); }
+
+/* Flashcard swipe (← Again, Good →) */
+.flashcard-card.is-swipeable { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.flashcard-card { transition: transform .2s ease, border-color .15s, box-shadow .15s; }
+.flashcard-card.is-dragging { transition: none; cursor: grabbing; }
+.flashcard-card.swipe-good { border-color: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 30%, transparent); }
+.flashcard-card.swipe-again { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 30%, transparent); }
+@media (prefers-reduced-motion: reduce) { .flashcard-card { transition: none; } }

@@ -147,6 +147,50 @@ export function FlashcardShell({ session }: { session: FlashcardSessionData }) {
     setTtsBackPlaySeq((value) => value + 1);
   }, [flipped]);
 
+  // Swipe (B3): once the answer shows, drag the card left = Again, right = Good.
+  // Vertical scrolling stays native (touch-action: pan-y on the card).
+  const SWIPE_COMMIT_PX = 90;
+  const [dragX, setDragX] = useState(0);
+  const dragRef = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  const onCardPointerDown = useCallback((event: React.PointerEvent<HTMLButtonElement>) => {
+    if (!flipped || event.button !== 0) return;
+    dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+  }, [flipped]);
+
+  const onCardPointerMove = useCallback((event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (!drag.moved) {
+      if (Math.abs(dx) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx)) { dragRef.current = null; return; } // vertical: let the page scroll
+      drag.moved = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    setDragX(dx);
+  }, []);
+
+  const endCardDrag = useCallback((event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (!drag || drag.id !== event.pointerId) return;
+    if (!drag.moved) return;
+    suppressClickRef.current = true;
+    const dx = event.clientX - drag.x;
+    setDragX(0);
+    if (event.type === 'pointerup' && Math.abs(dx) >= SWIPE_COMMIT_PX) grade(dx > 0 ? 'Good' : 'Again');
+  }, [grade]);
+
+  const onCardClick = useCallback(() => {
+    if (suppressClickRef.current) { suppressClickRef.current = false; return; }
+    toggleCard();
+  }, [toggleCard]);
+
+  const swipeIntent = dragX >= SWIPE_COMMIT_PX ? 'good' : dragX <= -SWIPE_COMMIT_PX ? 'again' : null;
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -288,8 +332,13 @@ export function FlashcardShell({ session }: { session: FlashcardSessionData }) {
         <div className="flashcard-wrap">
           <button
             type="button"
-            className={`flashcard-card n2-flashcard-center ${flipped ? 'grid-layout' : ''}`}
-            onClick={toggleCard}
+            className={`flashcard-card n2-flashcard-center ${flipped ? 'grid-layout is-swipeable' : ''} ${dragX ? 'is-dragging' : ''} ${swipeIntent ? `swipe-${swipeIntent}` : ''}`}
+            style={dragX ? { transform: `translateX(${dragX}px) rotate(${Math.max(-8, Math.min(8, dragX / 20))}deg)` } : undefined}
+            onClick={onCardClick}
+            onPointerDown={onCardPointerDown}
+            onPointerMove={onCardPointerMove}
+            onPointerUp={endCardDrag}
+            onPointerCancel={endCardDrag}
             aria-label={flipped ? 'Tampilkan soal' : 'Tampilkan jawaban'}
           >
             {!flipped ? (
@@ -319,7 +368,7 @@ export function FlashcardShell({ session }: { session: FlashcardSessionData }) {
                 <button className="grade-btn grade-again" type="button" onClick={() => grade('Again')}><RotateCcw size={17} aria-hidden="true" /> Again <span className="key-hint" aria-hidden="true">A / ←</span></button>
                 <button className="grade-btn grade-good" type="button" onClick={() => grade('Good')}><Check size={17} aria-hidden="true" /> Good <span className="key-hint" aria-hidden="true">D / →</span></button>
               </div>
-              <p className="grade-hint">Belum hafal? Pilih <b>Again</b>. Sudah hafal? Pilih <b>Good</b>.</p>
+              <p className="grade-hint">Belum hafal? Pilih <b>Again</b>. Sudah hafal? Pilih <b>Good</b>.<span className="hint-touch"> Atau geser kartu: ← Again, Good →.</span></p>
             </>
           ) : (
             <p className="flashcard-hint"><span className="hint-pointer">Klik kartu, atau tekan <b>S</b> / <b>Spasi</b> / <b>↓</b> untuk melihat jawaban.</span><span className="hint-touch">Ketuk kartu untuk melihat jawaban.</span></p>
