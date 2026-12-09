@@ -1,6 +1,9 @@
 import 'server-only';
 
 import { getSupabaseClient } from './client';
+import { CHUNK_CONCURRENCY, mapLimit } from '@/lib/mapLimit';
+import { inFilterChunks } from '@/lib/inFilterChunks';
+import { fetchAllPages } from '@/lib/fetchAllPages';
 import { getRuntimeUsername } from '@/server/runtimeUser';
 import type { LearningCategory, FlashcardSessionCard, FlashcardSessionData, UserMaterialSummary } from '@/lib/types';
 
@@ -238,13 +241,15 @@ export async function getReviewFlashcardSession(): Promise<FlashcardSessionData>
   const nowIso = new Date().toISOString();
 
   const [{ data: dueStates, error: dueError }, { data: futureStates, error: futureError }] = await Promise.all([
-    sb
+    fetchAllPages((from, to) => sb
       .from('user_card_state')
       .select('card_id, source_type, source_kategori, source_nomor, source_bagian, due_at, last_reviewed_at')
       .eq('username', username)
       .lte('due_at', nowIso)
       .order('due_at', { ascending: true })
-      .order('last_reviewed_at', { ascending: true }),
+      .order('last_reviewed_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to)),
     sb
       .from('user_card_state')
       .select('due_at')
@@ -260,14 +265,28 @@ export async function getReviewFlashcardSession(): Promise<FlashcardSessionData>
   const courseIds = states.filter((s) => s.source_type === 'course_kotoba').map((s) => String(s.card_id));
   const userIds = states.filter((s) => s.source_type === 'user_kotoba').map((s) => String(s.card_id));
 
-  const [courseResult, userResult] = await Promise.all([
-    courseIds.length
-      ? sb.from('flashcards').select('source_id, front, back').in('source_id', courseIds)
-      : Promise.resolve({ data: [], error: null }),
-    userIds.length
-      ? sb.from('user_kotoba').select('card_id, kotoba, cara_baca, arti, penjelasan').eq('username', username).in('card_id', userIds)
-      : Promise.resolve({ data: [], error: null }),
-  ]);
+  // Chunked so long Japanese source ids never overflow the response headers (see inFilterChunks).
+  const fetchCourseCards = async () => {
+    const data: Array<{ source_id: string; front: unknown; back: unknown }> = [];
+    const results = await mapLimit(inFilterChunks(courseIds), CHUNK_CONCURRENCY,
+      async (group) => sb.from('flashcards').select('source_id, front, back').in('source_id', group));
+    for (const result of results) {
+      if (result.error) return { data, error: result.error };
+      data.push(...(result.data ?? []));
+    }
+    return { data, error: null };
+  };
+  const fetchUserCards = async () => {
+    const data: Array<{ card_id: string; kotoba: string | null; cara_baca: string | null; arti: string | null; penjelasan: string | null }> = [];
+    const results = await mapLimit(inFilterChunks(userIds), CHUNK_CONCURRENCY,
+      async (group) => sb.from('user_kotoba').select('card_id, kotoba, cara_baca, arti, penjelasan').eq('username', username).in('card_id', group));
+    for (const result of results) {
+      if (result.error) return { data, error: result.error };
+      data.push(...(result.data ?? []));
+    }
+    return { data, error: null };
+  };
+  const [courseResult, userResult] = await Promise.all([fetchCourseCards(), fetchUserCards()]);
   if (courseResult.error) throw new Error(`[getReviewFlashcardSession:course] ${courseResult.error.message}`);
   if (userResult.error) throw new Error(`[getReviewFlashcardSession:user] ${userResult.error.message}`);
 

@@ -1,9 +1,12 @@
 import 'server-only';
 
 import { getSupabaseClient } from './client';
+import { CHUNK_CONCURRENCY, mapLimit } from '@/lib/mapLimit';
 import { getRuntimeUsername } from '../runtimeUser';
 import { getLessonIndex, legacyLessonMap, lessonForAttempt, type LessonRef } from './lessonResolve';
 import { flashcardUnitKey, sectionProgressKey } from '@/lib/levels';
+import { inFilterChunks } from '@/lib/inFilterChunks';
+import { fetchAllPages } from '@/lib/fetchAllPages';
 import type {
   LearningSummary,
   LearningCategory,
@@ -82,13 +85,9 @@ type CardMeta = {
   lessonNumber: number;
 };
 
-const CHUNK = 100;
-
-function chunks<T>(values: T[], size = CHUNK): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < values.length; i += size) out.push(values.slice(i, i + size));
-  return out;
-}
+// Groups for `.in()` filters are capped by item count *and* encoded URL length
+// (Japanese source ids otherwise overflow the response headers).
+const chunks = inFilterChunks;
 
 function millis(value: unknown): number {
   const n = new Date(String(value || '')).getTime();
@@ -137,12 +136,14 @@ async function fetchAnswerRows(attemptIds: string[]): Promise<AnswerRow[]> {
   if (!attemptIds.length) return [];
   const sb = getSupabaseClient();
   const out: AnswerRow[] = [];
-  for (const group of chunks(attemptIds)) {
-    const { data, error } = await sb
-      .from('answer_history')
-      .select('attempt_id, question_source_id, question_index, is_correct, selected_answer, correct_answer, wrong_reason, wrong_reason_other, response_time_ms, answered_at')
-      .in('attempt_id', group)
-      .order('answered_at', { ascending: true });
+  const pages = await mapLimit(chunks(attemptIds), CHUNK_CONCURRENCY, (group) => fetchAllPages((from, to) => sb
+    .from('answer_history')
+    .select('attempt_id, question_source_id, question_index, is_correct, selected_answer, correct_answer, wrong_reason, wrong_reason_other, response_time_ms, answered_at')
+    .in('attempt_id', group)
+    .order('answered_at', { ascending: true })
+    .order('id', { ascending: true })
+    .range(from, to)));
+  for (const { data, error } of pages) {
     if (error) throw new Error(`[fetchAnswerRows] ${error.message}`);
     out.push(...((data ?? []) as AnswerRow[]));
   }
@@ -153,12 +154,14 @@ async function fetchFlashHistory(attemptIds: string[]): Promise<FlashHistoryRow[
   if (!attemptIds.length) return [];
   const sb = getSupabaseClient();
   const out: FlashHistoryRow[] = [];
-  for (const group of chunks(attemptIds)) {
-    const { data, error } = await sb
-      .from('flashcard_history')
-      .select('attempt_id, card_id, result, response_time_ms, reviewed_at')
-      .in('attempt_id', group)
-      .order('reviewed_at', { ascending: true });
+  const pages = await mapLimit(chunks(attemptIds), CHUNK_CONCURRENCY, (group) => fetchAllPages((from, to) => sb
+    .from('flashcard_history')
+    .select('attempt_id, card_id, result, response_time_ms, reviewed_at')
+    .in('attempt_id', group)
+    .order('reviewed_at', { ascending: true })
+    .order('id', { ascending: true })
+    .range(from, to)));
+  for (const { data, error } of pages) {
     if (error) throw new Error(`[fetchFlashHistory] ${error.message}`);
     out.push(...((data ?? []) as FlashHistoryRow[]));
   }
@@ -171,11 +174,11 @@ async function fetchQuestionMeta(sourceIds: string[]): Promise<Map<string, Quest
   if (!unique.length) return out;
   const sb = getSupabaseClient();
 
-  for (const group of chunks(unique)) {
-    const { data, error } = await sb
-      .from('questions')
-      .select('source_id, prompt, section, lesson_id, lessons(category, lesson_number)')
-      .in('source_id', group);
+  const pages = await mapLimit(chunks(unique), CHUNK_CONCURRENCY, async (group) => sb
+    .from('questions')
+    .select('source_id, prompt, section, lesson_id, lessons(category, lesson_number)')
+    .in('source_id', group));
+  for (const { data, error } of pages) {
     if (error) throw new Error(`[fetchQuestionMeta] ${error.message}`);
     for (const raw of data ?? []) {
       const row = raw as unknown as {
@@ -203,11 +206,11 @@ async function fetchCardMeta(sourceIds: string[]): Promise<Map<string, CardMeta>
   if (!unique.length) return out;
   const sb = getSupabaseClient();
 
-  for (const group of chunks(unique)) {
-    const { data, error } = await sb
-      .from('flashcards')
-      .select('source_id, front, back, lesson_id, lessons(category, lesson_number)')
-      .in('source_id', group);
+  const pages = await mapLimit(chunks(unique), CHUNK_CONCURRENCY, async (group) => sb
+    .from('flashcards')
+    .select('source_id, front, back, lesson_id, lessons(category, lesson_number)')
+    .in('source_id', group));
+  for (const { data, error } of pages) {
     if (error) throw new Error(`[fetchCardMeta] ${error.message}`);
     for (const raw of data ?? []) {
       const row = raw as unknown as {
@@ -273,51 +276,22 @@ function updateSectionProgress(
   if (!prev.firstCompletedAt || time <= millis(prev.firstCompletedAt)) prev.firstCompletedAt = completedAt;
 }
 
-export async function getLearningSummary(username?: string): Promise<LearningSummary> {
-  const effectiveUsername = username ?? await getRuntimeUsername();
-  const sb = getSupabaseClient();
+type LessonOf = (row: { lesson_id?: string | null; kategori: string; nomor: number }) => ReturnType<typeof lessonForAttempt>;
 
-  const [quizRes, flashRes, lessonIndex] = await Promise.all([
-    sb
-      .from('attempts')
-      .select('attempt_id, username, started_at, completed_at, duration_ms, kategori, nomor, lesson_id, bagian, total_soal, benar, salah, skor')
-      .eq('username', effectiveUsername)
-      .order('completed_at', { ascending: false }),
-    sb
-      .from('flashcard_attempts')
-      .select('attempt_id, username, started_at, completed_at, duration_ms, kategori, nomor, lesson_id, bagian, total_kartu, good, again, skor')
-      .eq('username', effectiveUsername)
-      .neq('kategori', 'review_kotoba')
-      .order('completed_at', { ascending: false }),
-    getLessonIndex(),
-  ]);
-  const legacyLessons = legacyLessonMap(lessonIndex);
-  const lessonOf = (row: { lesson_id?: string | null; kategori: string; nomor: number }) =>
-    lessonForAttempt(lessonIndex, legacyLessons, row);
-
-  if (quizRes.error) throw new Error(`[getLearningSummary:attempts] ${quizRes.error.message}`);
-  if (flashRes.error) throw new Error(`[getLearningSummary:flashcard_attempts] ${flashRes.error.message}`);
-
-  const quizAttempts = (quizRes.data ?? []) as QuizAttemptRow[];
-  const flashAttempts = (flashRes.data ?? []) as FlashAttemptRow[];
-  const [answers, flashHistory] = await Promise.all([
-    fetchAnswerRows(quizAttempts.map((x) => x.attempt_id)),
-    fetchFlashHistory(flashAttempts.map((x) => x.attempt_id)),
-  ]);
-
+/**
+ * Best/last scores per quiz section and per flashcard unit (the Kursus badges).
+ * Shared by getLearningSummary and the lighter getCourseProgress so both agree.
+ */
+function buildCompletion(
+  quizAttempts: QuizAttemptRow[],
+  flashAttempts: FlashAttemptRow[],
+  answers: Array<Pick<AnswerRow, 'attempt_id' | 'question_source_id' | 'is_correct'>>,
+  questionMeta: Map<string, Pick<QuestionMeta, 'section'>>,
+  flashHistory: Array<Pick<FlashHistoryRow, 'attempt_id' | 'result'>>,
+  lessonOf: LessonOf,
+) {
   const quizById = new Map(quizAttempts.map((a) => [a.attempt_id, a]));
   const flashById = new Map(flashAttempts.map((a) => [a.attempt_id, a]));
-  const questionMeta = await fetchQuestionMeta(answers.map((a) => a.question_source_id));
-
-  const totalCorrect = answers.reduce((sum, a) => sum + (a.is_correct ? 1 : 0), 0);
-  const totalWrong = answers.length - totalCorrect;
-  const totalQuizDurationMs = quizAttempts.reduce((sum, a) => sum + safeNumber(a.duration_ms), 0);
-  const totalQuizResponseMs = answers.reduce((sum, a) => sum + safeNumber(a.response_time_ms), 0);
-  const totalGood = flashHistory.reduce((sum, r) => sum + (r.result === 'Good' ? 1 : 0), 0);
-  const totalAgain = flashHistory.length - totalGood;
-  const totalFlashDurationMs = flashAttempts.reduce((sum, a) => sum + safeNumber(a.duration_ms), 0);
-  const totalFlashResponseMs = flashHistory.reduce((sum, r) => sum + safeNumber(r.response_time_ms), 0);
-
   const byDayBagian: Record<string, SectionProgress> = {};
   for (const att of quizAttempts) {
     if (att.bagian !== 'mixed') {
@@ -399,6 +373,98 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
   for (const item of Object.values(byFlashcardUnit)) {
     item.goodRate = item.totalReviews ? Math.round((item.good / item.totalReviews) * 100) : 0;
   }
+  return { byDayBagian, byFlashcardUnit };
+}
+
+/**
+ * Only what the Kursus page needs (learning.completion). Skips the full answer /
+ * flashcard history and question metadata that the Dashboard analytics use:
+ * answers are fetched only for mixed Kotoba attempts, whose per-section scores
+ * are rebuilt from their child rows.
+ */
+export async function getCourseProgress(username?: string): Promise<Pick<LearningSummary, 'completion'>> {
+  const effectiveUsername = username ?? await getRuntimeUsername();
+  const sb = getSupabaseClient();
+  const [quizRes, flashRes, lessonIndex] = await Promise.all([
+    fetchAllPages((from, to) => sb
+      .from('attempts')
+      .select('attempt_id, completed_at, duration_ms, kategori, nomor, lesson_id, bagian, skor')
+      .eq('username', effectiveUsername)
+      .order('completed_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to)),
+    fetchAllPages((from, to) => sb
+      .from('flashcard_attempts')
+      .select('attempt_id, completed_at, duration_ms, kategori, nomor, lesson_id, bagian, skor')
+      .eq('username', effectiveUsername)
+      .neq('kategori', 'review_kotoba')
+      .order('completed_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to)),
+    getLessonIndex(),
+  ]);
+  if (quizRes.error) throw new Error(`[getCourseProgress:attempts] ${quizRes.error.message}`);
+  if (flashRes.error) throw new Error(`[getCourseProgress:flashcard_attempts] ${flashRes.error.message}`);
+
+  const legacyLessons = legacyLessonMap(lessonIndex);
+  const lessonOf: LessonOf = (row) => lessonForAttempt(lessonIndex, legacyLessons, row);
+  const quizAttempts = (quizRes.data ?? []) as QuizAttemptRow[];
+  const flashAttempts = (flashRes.data ?? []) as FlashAttemptRow[];
+
+  const mixedIds = quizAttempts.filter((a) => a.kategori === 'kotoba' && a.bagian === 'mixed').map((a) => a.attempt_id);
+  const mixedAnswers = mixedIds.length ? await fetchAnswerRows(mixedIds) : [];
+  const questionMeta = await fetchQuestionMeta(mixedAnswers.map((a) => a.question_source_id));
+
+  return { completion: buildCompletion(quizAttempts, flashAttempts, mixedAnswers, questionMeta, [], lessonOf) };
+}
+
+export async function getLearningSummary(username?: string): Promise<LearningSummary> {
+  const effectiveUsername = username ?? await getRuntimeUsername();
+  const sb = getSupabaseClient();
+
+  const [quizRes, flashRes, lessonIndex] = await Promise.all([
+    fetchAllPages((from, to) => sb
+      .from('attempts')
+      .select('attempt_id, username, started_at, completed_at, duration_ms, kategori, nomor, lesson_id, bagian, total_soal, benar, salah, skor')
+      .eq('username', effectiveUsername)
+      .order('completed_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to)),
+    fetchAllPages((from, to) => sb
+      .from('flashcard_attempts')
+      .select('attempt_id, username, started_at, completed_at, duration_ms, kategori, nomor, lesson_id, bagian, total_kartu, good, again, skor')
+      .eq('username', effectiveUsername)
+      .neq('kategori', 'review_kotoba')
+      .order('completed_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to)),
+    getLessonIndex(),
+  ]);
+  const legacyLessons = legacyLessonMap(lessonIndex);
+  const lessonOf = (row: { lesson_id?: string | null; kategori: string; nomor: number }) =>
+    lessonForAttempt(lessonIndex, legacyLessons, row);
+
+  if (quizRes.error) throw new Error(`[getLearningSummary:attempts] ${quizRes.error.message}`);
+  if (flashRes.error) throw new Error(`[getLearningSummary:flashcard_attempts] ${flashRes.error.message}`);
+
+  const quizAttempts = (quizRes.data ?? []) as QuizAttemptRow[];
+  const flashAttempts = (flashRes.data ?? []) as FlashAttemptRow[];
+  const [answers, flashHistory] = await Promise.all([
+    fetchAnswerRows(quizAttempts.map((x) => x.attempt_id)),
+    fetchFlashHistory(flashAttempts.map((x) => x.attempt_id)),
+  ]);
+
+  const quizById = new Map(quizAttempts.map((a) => [a.attempt_id, a]));
+  const flashById = new Map(flashAttempts.map((a) => [a.attempt_id, a]));
+
+  const totalCorrect = answers.reduce((sum, a) => sum + (a.is_correct ? 1 : 0), 0);
+  const totalWrong = answers.length - totalCorrect;
+  const totalQuizDurationMs = quizAttempts.reduce((sum, a) => sum + safeNumber(a.duration_ms), 0);
+  const totalQuizResponseMs = answers.reduce((sum, a) => sum + safeNumber(a.response_time_ms), 0);
+  const totalGood = flashHistory.reduce((sum, r) => sum + (r.result === 'Good' ? 1 : 0), 0);
+  const totalAgain = flashHistory.length - totalGood;
+  const totalFlashDurationMs = flashAttempts.reduce((sum, a) => sum + safeNumber(a.duration_ms), 0);
+  const totalFlashResponseMs = flashHistory.reduce((sum, r) => sum + safeNumber(r.response_time_ms), 0);
 
   const wrongReasonCounts = new Map<string, number>();
   for (const answer of answers) {
@@ -410,31 +476,31 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
     .map(([reason, count]) => ({ reason, count, percentage: totalWithReason ? Math.round((count / totalWithReason) * 100) : 0 }))
     .sort((a, b) => b.count - a.count);
 
-  const questionStats = new Map<string, { attempts: Set<string>; correct: number; wrong: number; responseMs: number; kategori: string; nomor: number; level: string | null; bagian: string }>();
+  const questionStats = new Map<string, { attempts: Set<string>; correct: number; wrong: number; responseMs: number; kategori: string; nomor: number; level: string | null; bagian: string; inMixed: boolean }>();
   for (const answer of answers) {
     if (!answer.question_source_id) continue;
     const parent = quizById.get(answer.attempt_id);
     if (!parent) continue;
     const current = questionStats.get(answer.question_source_id) ?? {
       attempts: new Set<string>(), correct: 0, wrong: 0, responseMs: 0,
-      kategori: parent.kategori, nomor: parent.nomor, level: lessonOf(parent)?.level ?? null, bagian: parent.bagian,
+      kategori: parent.kategori, nomor: parent.nomor, level: lessonOf(parent)?.level ?? null, bagian: parent.bagian, inMixed: false,
     };
     if (current.attempts.has(answer.attempt_id)) continue;
     current.attempts.add(answer.attempt_id);
     if (answer.is_correct) current.correct += 1; else current.wrong += 1;
     current.responseMs += safeNumber(answer.response_time_ms);
-    const meta = questionMeta.get(answer.question_source_id);
-    if (parent.bagian === 'mixed' && meta?.section) current.bagian = meta.section;
+    // A mixed attempt reports the question's own section (resolved from questions.section below).
+    if (parent.bagian === 'mixed') current.inMixed = true;
     questionStats.set(answer.question_source_id, current);
   }
-  const hardQuestions = [...questionStats.entries()]
+  // Ranking needs no question text, so metadata is fetched only for the top 20 below.
+  const hardQuestionRanking = [...questionStats.entries()]
     .filter(([, s]) => s.attempts.size >= 2)
     .map(([questionId, s]) => {
       const attempts = s.attempts.size;
-      const meta = questionMeta.get(questionId);
       return {
         questionId,
-        questionText: meta?.prompt || `QuestionID: ${questionId}`,
+        questionText: '',
         kategori: s.kategori,
         nomor: s.nomor,
         level: s.level,
@@ -471,7 +537,25 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
     })
     .slice(0, 20)
     .map(([id]) => id);
-  const cardMeta = await fetchCardMeta(hardCardIds);
+  // Question metadata is needed only for mixed Kotoba answers (per-section scores) and
+  // the 20 hardest questions (text + section) — not for every answered question.
+  const mixedQuestionIds = answers
+    .filter((a) => { const p = quizById.get(a.attempt_id); return p?.kategori === 'kotoba' && p.bagian === 'mixed'; })
+    .map((a) => a.question_source_id);
+  const [questionMeta, cardMeta] = await Promise.all([
+    fetchQuestionMeta([...mixedQuestionIds, ...hardQuestionRanking.map((q) => q.questionId)]),
+    fetchCardMeta(hardCardIds),
+  ]);
+  const { byDayBagian, byFlashcardUnit } = buildCompletion(quizAttempts, flashAttempts, answers, questionMeta, flashHistory, lessonOf);
+  const hardQuestions = hardQuestionRanking.map((q) => {
+    const meta = questionMeta.get(q.questionId);
+    const stats = questionStats.get(q.questionId)!;
+    return {
+      ...q,
+      questionText: meta?.prompt || `QuestionID: ${q.questionId}`,
+      bagian: stats.inMixed && meta?.section ? meta.section : q.bagian,
+    };
+  });
   const hardFlashcards = hardCardIds.map((cardId) => {
     const s = cardStats.get(cardId)!;
     const meta = cardMeta.get(cardId);
@@ -586,12 +670,14 @@ export async function getReviewQueueSummary(username?: string): Promise<ReviewQu
   const effectiveUsername = username ?? await getRuntimeUsername();
   const sb = getSupabaseClient();
   const nowIso = new Date().toISOString();
-  const { data, error } = await sb
+  const { data, error } = await fetchAllPages((from, to) => sb
     .from('user_card_state')
     .select('due_at, review_count, good_count, again_count')
     .eq('username', effectiveUsername)
     .lte('due_at', nowIso)
-    .order('due_at', { ascending: true });
+    .order('due_at', { ascending: true })
+    .order('id', { ascending: true })
+    .range(from, to));
   if (error) throw new Error(`[getReviewQueueSummary] ${error.message}`);
   const rows = data ?? [];
   const totalReviewCount = rows.reduce((sum, r) => sum + safeNumber(r.review_count), 0);

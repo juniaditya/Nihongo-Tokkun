@@ -2,6 +2,7 @@
 import 'server-only';
 
 import { getSupabaseClient } from './client';
+import { fetchAllPages } from '@/lib/fetchAllPages';
 import {
   CourseSummary,
   LessonSummary,
@@ -311,11 +312,14 @@ async function getFlashcardsForLesson(lessonId: string): Promise<Flashcard[]> {
  */
 export async function getSearchCards(): Promise<SearchCard[]> {
   const sb = getSupabaseClient();
-  const { data, error } = await sb
+  // ~2.9k rows: page past PostgREST's 1000-row cap so Search sees every card.
+  const { data, error } = await fetchAllPages((from, to) => sb
     .from('flashcards')
     .select('source_id, section, front, back, lessons(category, lesson_number, label, courses(code))')
     .in('section', ['latihan', 'flashcard'])
-    .order('source_id');
+    .order('source_id')
+    .order('id')
+    .range(from, to));
 
   if (error) throw new Error(`[getSearchCards] ${error.message}`);
 

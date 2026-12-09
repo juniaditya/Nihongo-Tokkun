@@ -1,7 +1,11 @@
 import 'server-only';
 
 import { getSupabaseClient } from './client';
+import { CHUNK_CONCURRENCY, mapLimit } from '@/lib/mapLimit';
+import { getAppSettings } from './settings';
 import { getRuntimeUsername } from '../runtimeUser';
+import { inFilterChunks } from '@/lib/inFilterChunks';
+import { fetchAllPages } from '@/lib/fetchAllPages';
 import type {
   LessonAnalysis,
   LessonSummary,
@@ -94,22 +98,22 @@ function formatLabel(key: string): string {
   return SECTION_LABELS[key] ?? key.replaceAll('_', ' ');
 }
 
-function chunk<T>(values: T[], size = 100): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < values.length; i += size) out.push(values.slice(i, i + size));
-  return out;
-}
+// Groups for `.in()` filters are capped by item count *and* encoded URL length
+// (Japanese source ids otherwise overflow the response headers).
+const chunk = inFilterChunks;
 
 async function fetchAnswers(attemptIds: string[]): Promise<AnswerRow[]> {
   if (!attemptIds.length) return [];
   const sb = getSupabaseClient();
   const out: AnswerRow[] = [];
-  for (const group of chunk(attemptIds)) {
-    const { data, error } = await sb
-      .from('answer_history')
-      .select('attempt_id, question_source_id, is_correct, selected_answer, correct_answer, wrong_reason, wrong_reason_other, response_time_ms, answered_at')
-      .in('attempt_id', group)
-      .order('answered_at', { ascending: false });
+  const pages = await mapLimit(chunk(attemptIds), CHUNK_CONCURRENCY, (group) => fetchAllPages((from, to) => sb
+    .from('answer_history')
+    .select('attempt_id, question_source_id, is_correct, selected_answer, correct_answer, wrong_reason, wrong_reason_other, response_time_ms, answered_at')
+    .in('attempt_id', group)
+    .order('answered_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(from, to)));
+  for (const { data, error } of pages) {
     if (error) throw new Error(`[getLessonAnalysis:answer_history] ${error.message}`);
     out.push(...((data ?? []) as AnswerRow[]));
   }
@@ -120,11 +124,13 @@ async function fetchFlashHistory(attemptIds: string[]): Promise<FlashHistoryRow[
   if (!attemptIds.length) return [];
   const sb = getSupabaseClient();
   const out: FlashHistoryRow[] = [];
-  for (const group of chunk(attemptIds)) {
-    const { data, error } = await sb
-      .from('flashcard_history')
-      .select('attempt_id, result')
-      .in('attempt_id', group);
+  const pages = await mapLimit(chunk(attemptIds), CHUNK_CONCURRENCY, (group) => fetchAllPages((from, to) => sb
+    .from('flashcard_history')
+    .select('attempt_id, result')
+    .in('attempt_id', group)
+    .order('id', { ascending: true })
+    .range(from, to)));
+  for (const { data, error } of pages) {
     if (error) throw new Error(`[getLessonAnalysis:flashcard_history] ${error.message}`);
     out.push(...((data ?? []) as FlashHistoryRow[]));
   }
@@ -136,11 +142,11 @@ async function fetchQuestionMeta(sourceIds: string[]): Promise<Map<string, Quest
   const map = new Map<string, QuestionMeta>();
   if (!ids.length) return map;
   const sb = getSupabaseClient();
-  for (const group of chunk(ids)) {
-    const { data, error } = await sb
-      .from('questions')
-      .select('source_id, prompt, section')
-      .in('source_id', group);
+  const pages = await mapLimit(chunk(ids), CHUNK_CONCURRENCY, async (group) => sb
+    .from('questions')
+    .select('source_id, prompt, section')
+    .in('source_id', group));
+  for (const { data, error } of pages) {
     if (error) throw new Error(`[getLessonAnalysis:questions] ${error.message}`);
     for (const row of (data ?? []) as QuestionMeta[]) map.set(row.source_id, row);
   }
@@ -353,12 +359,13 @@ export async function getLessonAnalysis(
   const totalStudyDurationMs = quizAttempts.reduce((sum, x) => sum + safeNumber(x.duration_ms), 0)
     + flashAttempts.reduce((sum, x) => sum + safeNumber(x.duration_ms), 0);
 
+  const { passThreshold } = await getAppSettings();
   const insights: string[] = [];
   const attemptedProgress = progress.filter((x) => x.bestScore != null);
   if (attemptedProgress.length) {
     const weakest = attemptedProgress.slice().sort((a, b) => (a.bestScore ?? 101) - (b.bestScore ?? 101))[0];
-    if ((weakest.bestScore ?? 100) < 90) insights.push(`Prioritas berikutnya: ${weakest.label} — skor terbaik ${weakest.bestScore}%, masih di bawah target 90%.`);
-    else insights.push('Semua bagian yang sudah dicoba telah mencapai target minimal 90%.');
+    if ((weakest.bestScore ?? 100) < passThreshold) insights.push(`Prioritas berikutnya: ${weakest.label} — skor terbaik ${weakest.bestScore}%, masih di bawah target ${passThreshold}%.`);
+    else insights.push(`Semua bagian yang sudah dicoba telah mencapai target minimal ${passThreshold}%.`);
   } else {
     insights.push('Belum ada riwayat latihan untuk lesson ini. Mulai dari Flashcard, Arti, atau Cara Baca.');
   }
