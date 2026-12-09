@@ -22,8 +22,6 @@ export function AnswerOption({ option, state, disabled, onSelect }: AnswerOption
       type="button"
       disabled={disabled}
       onClick={() => !disabled && onSelect(option)}
-      aria-pressed={state !== 'idle'}
-      aria-label={option.text}
       className={`quiz-answer-option quiz-answer-${state}`}
     >
       {stateIcon[state] && <span className="quiz-answer-icon" aria-hidden="true">{stateIcon[state]}</span>}

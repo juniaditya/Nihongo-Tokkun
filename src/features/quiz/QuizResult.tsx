@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { useAppSettings } from '@/components/AppSettingsProvider';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -27,9 +28,10 @@ export function QuizResult({
 }: QuizResultProps) {
   const localPct = total > 0 ? Math.round((correct / total) * 100) : 0;
   const pct = serverScore ?? localPct;
+  const pass = useAppSettings().settings.passThreshold;
   const grade =
-    pct >= 90
-      ? { label: 'Sempurna!', tone: 'success' }
+    pct >= pass
+      ? { label: pct === 100 ? 'Sempurna!' : 'Lulus!', tone: 'success' }
       : pct >= 70
       ? { label: 'Bagus!', tone: 'good' }
       : pct >= 50

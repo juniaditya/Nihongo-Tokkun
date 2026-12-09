@@ -65,6 +65,7 @@ export function AnswerFeedback({
                 key={reason.key}
                 type="button"
                 className={`wrong-reason-btn ${wrongReason === reason.key ? 'active' : ''}`}
+                aria-pressed={wrongReason === reason.key}
                 onClick={() => onWrongReasonChange(reason.key)}
               >
                 {reason.label}
@@ -74,6 +75,7 @@ export function AnswerFeedback({
           {wrongReason === 'lainnya' && (
             <textarea
               className="wrong-reason-other"
+              aria-label="Alasan lainnya"
               rows={2}
               placeholder="Tuliskan alasan singkat..."
               value={wrongReasonOther}

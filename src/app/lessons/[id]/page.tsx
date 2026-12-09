@@ -1,6 +1,8 @@
 import { getLessonById } from '@/server/supabase/content';
 import { getLessonAnalysis } from '@/server/supabase/lessonAnalysis';
+import { getAppSettings } from '@/server/supabase/settings';
 import Link from 'next/link';
+import { groupWrongReasons, wrongReasonLabel } from '@/lib/wrongReasons';
 import { notFound } from 'next/navigation';
 import {
   AlertTriangle,
@@ -16,19 +18,10 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-const WRONG_REASON_LABELS: Record<string, string> = {
-  lupa_arti: 'Lupa artinya',
-  tidak_ngerti: 'Tidak mengerti soal/bacaan',
-  buru_buru: 'Terburu-buru / salah klik',
-  terkecoh: 'Terkecoh pilihan lain',
-  terkecoh_pilihan: 'Terkecoh pilihan lain',
-  salah_baca: 'Salah baca soal',
-  lainnya: 'Lainnya',
-};
 
-function scoreClass(score: number | null) {
+function scoreClass(score: number | null, pass: number) {
   if (score == null) return 'score-neutral';
-  return score >= 90 ? 'score-success' : 'score-needs-work';
+  return score >= pass ? 'score-success' : 'score-needs-work';
 }
 
 function formatDuration(ms: number) {
@@ -59,21 +52,21 @@ export default async function LessonPage({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const lesson = await getLessonById(id);
   if (!lesson) notFound();
-  const analysis = await getLessonAnalysis(lesson);
+  const [analysis, { passThreshold: pass }] = await Promise.all([getLessonAnalysis(lesson), getAppSettings()]);
 
   const categoryLabel = lesson.category === 'kotoba' ? '言葉 Kotoba' : lesson.category === 'bunpou' ? '文法 Bunpou' : '読解 Dokkai';
   const categorySymbol = lesson.category === 'kotoba' ? '語' : lesson.category === 'bunpou' ? '法' : '読';
 
   return (
     <div className="panel fade-in lesson-detail-page">
-      <div className="crumbs"><Link href="/">Dashboard</Link><span>›</span><Link href="/courses">Kursus</Link><span>›</span>{categoryLabel}</div>
+      <nav className="crumbs" aria-label="Breadcrumb"><Link href="/">Dashboard</Link><span aria-hidden="true">›</span><Link href="/courses">Kursus</Link><span aria-hidden="true">›</span><span aria-current="page">{categoryLabel}</span></nav>
 
       <div className="lesson-detail-hero">
-        <div className="lesson-detail-symbol">{categorySymbol}</div>
+        <div className={`lesson-detail-symbol accent-${lesson.category}`} aria-hidden="true" lang="ja">{categorySymbol}</div>
         <div>
           <p className="eyebrow">{categoryLabel}</p>
           <h1 className="lesson-detail-title">{lesson.label || `${lesson.category} ${lesson.dayNumber}`}</h1>
-          <p className="muted">{lesson.level ? `${lesson.level} · ` : ''}Hari ke-{lesson.dayNumber} · progress dan analisis langsung dari Supabase</p>
+          <p className="muted">{lesson.level ? `${lesson.level} · ` : ''}Hari ke-{lesson.dayNumber}</p>
         </div>
       </div>
 
@@ -102,14 +95,14 @@ export default async function LessonPage({ params }: { params: Promise<{ id: str
       <section className="lesson-analysis-section">
         <div className="lesson-section-heading">
           <div><p className="eyebrow">Progress</p><h2><BarChart3 size={18} /> Progress per Latihan</h2></div>
-          <span className="lesson-rule-note">Target kelulusan ≥ 90%</span>
+          <span className="lesson-rule-note">Target kelulusan ≥ {pass}%</span>
         </div>
         <div className="lesson-progress-grid">
           {analysis.progress.map((item) => (
             <article className="lesson-progress-card" key={item.key}>
               <div className="lesson-progress-card-top">
                 <strong>{item.label}</strong>
-                <span className={`lesson-progress-score ${scoreClass(item.bestScore)}`}>{item.bestScore == null ? '—' : `${item.bestScore}%`}</span>
+                <span className={`lesson-progress-score ${scoreClass(item.bestScore, pass)}`}>{item.bestScore == null ? '—' : `${item.bestScore}%`}</span>
               </div>
               <div className="lesson-progress-track"><span style={{ width: `${Math.max(0, Math.min(100, item.bestScore ?? 0))}%` }} /></div>
               <div className="lesson-progress-meta">
@@ -138,9 +131,9 @@ export default async function LessonPage({ params }: { params: Promise<{ id: str
           </div>
           {analysis.wrongReasons.length ? (
             <div className="lesson-reason-list">
-              {analysis.wrongReasons.map((reason) => (
-                <div className="lesson-reason-row" key={reason.reason}>
-                  <div className="lesson-reason-copy"><strong>{WRONG_REASON_LABELS[reason.reason] ?? reason.reason}</strong><span>{reason.count}x · {reason.percentage}%</span></div>
+              {groupWrongReasons(analysis.wrongReasons).map((reason) => (
+                <div className="lesson-reason-row" key={reason.label}>
+                  <div className="lesson-reason-copy"><strong>{reason.label}</strong><span>{reason.count}x · {reason.percentage}%</span></div>
                   <div className="lesson-reason-track"><span style={{ width: `${reason.percentage}%` }} /></div>
                 </div>
               ))}
@@ -175,7 +168,7 @@ export default async function LessonPage({ params }: { params: Promise<{ id: str
                   <span className="mistake-answer-wrong">Jawabanmu: <strong>{mistake.selectedAnswer}</strong></span>
                   <span className="mistake-answer-correct">Benar: <strong>{mistake.correctAnswer}</strong></span>
                 </div>
-                {(mistake.reason || mistake.reasonOther) && <p className="lesson-mistake-reason">Alasan: {mistake.reason}{mistake.reasonOther ? ` — ${mistake.reasonOther}` : ''}</p>}
+                {(mistake.reason || mistake.reasonOther) && <p className="lesson-mistake-reason">Alasan: {mistake.reason ? wrongReasonLabel(mistake.reason) : ''}{mistake.reasonOther ? ` — ${mistake.reasonOther}` : ''}</p>}
               </article>
             ))}
           </div>
@@ -203,7 +196,7 @@ export default async function LessonPage({ params }: { params: Promise<{ id: str
             {analysis.recentHistory.map((item) => (
               <div className="lesson-history-row" key={`${item.type}-${item.attemptId}`}>
                 <div><strong>{item.label}</strong><span>{formatDate(item.completedAt)} · {formatDuration(item.durationMs)}</span></div>
-                <div className="lesson-history-result"><span>{item.correctCount}/{item.totalCount}</span><strong className={scoreClass(item.score)}>{item.score}%</strong></div>
+                <div className="lesson-history-result"><span>{item.correctCount}/{item.totalCount}</span><strong className={scoreClass(item.score, pass)}>{item.score}%</strong></div>
               </div>
             ))}
           </div>

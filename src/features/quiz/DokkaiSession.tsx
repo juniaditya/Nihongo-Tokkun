@@ -222,11 +222,11 @@ export function DokkaiSession({ session }: { session: QuizSessionData }) {
         onConfirm={() => router.push('/courses')}
       />
 
-      <main className="quiz-page-shell dokkai-grouped-shell">
+      <div className="quiz-page-shell dokkai-grouped-shell">
         <QuizHeader
           categoryLabel="読解 Dokkai"
           lessonLabel={session.lesson.label}
-          accentClass="text-violet-400"
+          accentClass="accent-dokkai"
           phase={phase === 'done' ? 'done' : 'active'}
           onExitRequest={() => setPhase('exit_confirm')}
         />
@@ -296,6 +296,7 @@ export function DokkaiSession({ session }: { session: QuizSessionData }) {
                                   key={reason.key}
                                   type="button"
                                   className={`wrong-reason-btn ${wrongReason === reason.key ? 'active' : ''}`}
+                                  aria-pressed={wrongReason === reason.key}
                                   onClick={() => setWrongReasons((current) => ({ ...current, [question.id]: reason.key }))}
                                 >
                                   {reason.label}
@@ -350,7 +351,7 @@ export function DokkaiSession({ session }: { session: QuizSessionData }) {
             serverScore={serverScore}
           />
         )}
-      </main>
+      </div>
     </>
   );
 }

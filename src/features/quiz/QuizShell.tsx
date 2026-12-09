@@ -29,9 +29,9 @@ const CATEGORY_LABELS: Record<QuizSessionData['lesson']['category'], string> = {
 };
 
 const CATEGORY_ACCENT: Record<QuizSessionData['lesson']['category'], string> = {
-  kotoba: 'text-teal-400',
-  bunpou: 'text-blue-400',
-  dokkai: 'text-violet-400',
+  kotoba: 'accent-kotoba',
+  bunpou: 'accent-bunpou',
+  dokkai: 'accent-dokkai',
 };
 
 function makeClientKey() {
@@ -217,7 +217,7 @@ function StandardQuizSession({ session }: QuizShellProps) {
   return (
     <>
       <ExitQuizDialog open={phase === 'exit_confirm'} onCancel={handleExitCancel} onConfirm={handleExitConfirm} />
-      <main className="quiz-page-shell">
+      <div className="quiz-page-shell">
         <QuizHeader
           categoryLabel={categoryLabel}
           lessonLabel={session.lesson.label}
@@ -281,7 +281,7 @@ function StandardQuizSession({ session }: QuizShellProps) {
             serverScore={serverScore}
           />
         )}
-      </main>
+      </div>
     </>
   );
 }

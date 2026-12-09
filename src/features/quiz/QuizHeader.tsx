@@ -1,4 +1,5 @@
-import { LogOut, X } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, LogOut } from "lucide-react";
 
 interface QuizHeaderProps {
   categoryLabel: string;
@@ -32,20 +33,24 @@ export function QuizHeader({
           Keluar Latihan
         </button>
       ) : (
-        <a
+        <Link
           href="/courses"
           aria-label="Kembali ke daftar pelajaran"
           className="btn-back"
         >
-          <X className="w-4 h-4" aria-hidden="true" />
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
           Kembali
-        </a>
+        </Link>
       )}
 
       <div className="crumbs !mb-0 min-w-0">
         <span className={accentClass}>{categoryLabel}</span>
-        <span>›</span>
-        <span>{lessonLabel}</span>
+        {lessonLabel && (
+          <>
+            <span aria-hidden="true">›</span>
+            <span className="quiz-crumb-lesson">{lessonLabel}</span>
+          </>
+        )}
       </div>
     </div>
   );

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TtsButton } from '@/components/TtsButton';
+import { Check, RotateCcw } from 'lucide-react';
 import type { FlashAttemptSubmission, FlashReviewSubmission } from '@/lib/runtimeDtos';
 import type { FlashcardSessionData } from '@/lib/types';
 import { ReviewExitDialog } from './ReviewExitDialog';
@@ -224,7 +225,7 @@ export function FlashcardShell({ session }: { session: FlashcardSessionData }) {
     const score = serverScore ?? localScore;
     return (
       <div className="panel fade-in result-panel">
-        <div className="crumbs">{session.lesson.label} <span>›</span> Selesai</div>
+        <div className="crumbs">{session.lesson.label && <>{session.lesson.label} <span aria-hidden="true">›</span> </>}Selesai</div>
         <div className="result-stamp">{score}%</div>
         <p className="result-sub">{good} Good · {again} Again · {total} kartu</p>
         <p className={`save-note ${saveState === 'error' ? 'err' : ''}`}>{saveMessage || 'Menyiapkan penyimpanan...'}</p>
@@ -260,8 +261,8 @@ export function FlashcardShell({ session }: { session: FlashcardSessionData }) {
       />
 
       <div className="panel fade-in quiz-panel">
-        <div className="crumbs">{session.lesson.label} <span>›</span> {session.mode === 'review' ? 'Review FSRS' : 'Latihan Flashcard'}</div>
-        <div className="progress-row">
+        <div className="crumbs">{session.lesson.label && <>{session.lesson.label} <span aria-hidden="true">›</span> </>}{session.mode === 'review' ? 'Review FSRS' : 'Latihan Flashcard'}</div>
+        <div className="progress-row" role="status" aria-label={`Kartu ${index + 1} dari ${total}`}>
           <div className="progress-track"><div className="progress-fill" style={{ width: `${(index / total) * 100}%` }} /></div>
           <span className="progress-label">{index + 1} / {total}</span>
         </div>
@@ -295,7 +296,7 @@ export function FlashcardShell({ session }: { session: FlashcardSessionData }) {
                   {card.backFields.map((field) => (
                     <div className="fc-field" key={field.label}>
                       <span className="fc-field-label">{field.label}</span>
-                      <p className="fc-field-value" lang="ja">{field.value}</p>
+                      <p className={`fc-field-value${field.value.length > 40 ? ' small' : ''}`} lang="ja">{field.value}</p>
                     </div>
                   ))}
                 </div>
@@ -307,13 +308,13 @@ export function FlashcardShell({ session }: { session: FlashcardSessionData }) {
           {flipped ? (
             <>
               <div className="grade-row">
-                <button className="grade-btn grade-again" type="button" onClick={() => grade('Again')}>😓 Again <span className="key-hint">A / ←</span></button>
-                <button className="grade-btn grade-good" type="button" onClick={() => grade('Good')}>✅ Good <span className="key-hint">D / →</span></button>
+                <button className="grade-btn grade-again" type="button" onClick={() => grade('Again')}><RotateCcw size={17} aria-hidden="true" /> Again <span className="key-hint" aria-hidden="true">A / ←</span></button>
+                <button className="grade-btn grade-good" type="button" onClick={() => grade('Good')}><Check size={17} aria-hidden="true" /> Good <span className="key-hint" aria-hidden="true">D / →</span></button>
               </div>
               <p className="grade-hint">Belum hafal? Pilih <b>Again</b>. Sudah hafal? Pilih <b>Good</b>.</p>
             </>
           ) : (
-            <p className="flashcard-hint">Klik kartu, atau tekan <b>S</b> / <b>Spasi</b> / <b>↓</b> untuk melihat jawaban.</p>
+            <p className="flashcard-hint"><span className="hint-pointer">Klik kartu, atau tekan <b>S</b> / <b>Spasi</b> / <b>↓</b> untuk melihat jawaban.</span><span className="hint-touch">Ketuk kartu untuk melihat jawaban.</span></p>
           )}
 
           <div className="action-row">

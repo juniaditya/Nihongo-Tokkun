@@ -1,10 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { useAppSettings } from "@/components/AppSettingsProvider";
 import Link from "next/link";
-import { BookOpenCheck, Dice5, Layers3, LockKeyhole, RotateCcw, Languages, Mic, Info, Link2, Split, MessageSquare } from "lucide-react";
-import type { LearningSummary, LessonSummary, ReviewQueueSummary, UserMaterialSummary } from "@/lib/types";
+import { BookOpen, BookOpenCheck, Dice5, Layers3, LockKeyhole, RotateCcw, Languages, Mic, Info, Link2, Split, MessageSquare } from "lucide-react";
+import type { LearningSummary as FullLearningSummary, LessonSummary, ReviewQueueSummary, UserMaterialSummary } from "@/lib/types";
+
+/** The Kursus page only needs best scores (see getCourseProgress). */
+type LearningSummary = Pick<FullLearningSummary, "completion">;
 import { LEGACY_LEVEL, flashcardUnitKey, levelRank, sectionProgressKey } from "@/lib/levels";
+import { isJlptLevel } from "@/lib/settings";
 
 type Tab = "semua" | "kotoba" | "bunpou" | "dokkai";
 
@@ -31,14 +36,15 @@ function flashBest(learning: LearningSummary, lesson: LessonSummary): number | n
   return v == null ? null : Number(v);
 }
 
-function scoreClass(score: number | null) {
+function scoreClass(score: number | null, pass: number) {
   if (score == null) return "score-neutral";
-  return score >= 90 ? "score-success" : "score-needs-work";
+  return score >= pass ? "score-success" : "score-needs-work";
 }
 
 function Score({ value }: { value: number | null }) {
+  const pass = useAppSettings().settings.passThreshold;
   if (value == null) return null;
-  return <span className={`sb-best score-value ${scoreClass(value)}`}>{value}%</span>;
+  return <span className={`sb-best score-value ${scoreClass(value, pass)}`}>{value}%</span>;
 }
 
 function mixedBest(learning: LearningSummary, lesson: LessonSummary): number | null {
@@ -48,40 +54,40 @@ function mixedBest(learning: LearningSummary, lesson: LessonSummary): number | n
   const present = legacy.filter((v): v is number => v != null);
   if (!present.length) return null;
   // Historical Apps Script progress stored the three mixed components separately.
-  // Display the weakest component so a 90% badge still means every component passed.
+  // Display the weakest component so a passing badge still means every component passed.
   return Math.min(...present);
 }
 
-function mixedPassed(learning: LearningSummary, lesson: LessonSummary): boolean {
+function mixedPassed(learning: LearningSummary, lesson: LessonSummary, pass: number): boolean {
   const direct = best(learning, lesson, "mixed");
-  if (direct != null) return direct >= 90;
+  if (direct != null) return direct >= pass;
   const legacy = KOTOBA_MIXED.map((s) => best(learning, lesson, s.key));
-  return legacy.every((v) => (v ?? -1) >= 90);
+  return legacy.every((v) => (v ?? -1) >= pass);
 }
 
-function lessonStatus(lesson: LessonSummary, learning: LearningSummary) {
+function lessonStatus(lesson: LessonSummary, learning: LearningSummary, pass: number) {
   if (lesson.category === "kotoba") {
     const arti = best(learning, lesson, "arti");
     const reading = best(learning, lesson, "cara_baca");
     const mixed = mixedBest(learning, lesson);
     const values = [arti, reading, mixed];
-    if (values.every((v) => v == null)) return { cls: "status-notstarted", label: "⚪ Not Started" };
-    return (arti ?? -1) >= 90 && (reading ?? -1) >= 90 && mixedPassed(learning, lesson)
-      ? { cls: "status-mastered", label: "🟢 Mastered" }
-      : { cls: "status-needswork", label: "🔴 Needs Work" };
+    if (values.every((v) => v == null)) return { cls: "status-notstarted", label: "Belum mulai" };
+    return (arti ?? -1) >= pass && (reading ?? -1) >= pass && mixedPassed(learning, lesson, pass)
+      ? { cls: "status-mastered", label: "Tuntas" }
+      : { cls: "status-needswork", label: "Perlu latihan" };
   }
   if (lesson.category === "dokkai") {
     const score = best(learning, lesson, "sesi");
-    if (score == null) return { cls: "status-notstarted", label: "⚪ Not Started" };
-    return score >= 90 ? { cls: "status-mastered", label: "🟢 Mastered" } : { cls: "status-needswork", label: "🔴 Needs Work" };
+    if (score == null) return { cls: "status-notstarted", label: "Belum mulai" };
+    return score >= pass ? { cls: "status-mastered", label: "Tuntas" } : { cls: "status-needswork", label: "Perlu latihan" };
   }
   const values = BUNPOU_SECTIONS.map((s) => best(learning, lesson, s.key));
   const fc = flashBest(learning, lesson);
   if (fc != null) values.push(fc);
   const present = values.filter((v): v is number => v != null);
-  if (!present.length) return { cls: "status-notstarted", label: "⚪ Not Started" };
+  if (!present.length) return { cls: "status-notstarted", label: "Belum mulai" };
   const avg = Math.round(present.reduce((a, b) => a + b, 0) / present.length);
-  return avg >= 90 ? { cls: "status-mastered", label: "🟢 Mastered" } : { cls: "status-needswork", label: "🔴 Needs Work" };
+  return avg >= pass ? { cls: "status-mastered", label: "Tuntas" } : { cls: "status-needswork", label: "Perlu latihan" };
 }
 
 export default function CourseClientWrapper({
@@ -97,7 +103,8 @@ export default function CourseClientWrapper({
 }) {
   const [activeTab, setActiveTab] = useState<Tab>("semua");
   const levels = [...new Set(lessons.map((l) => l.level ?? LEGACY_LEVEL))].sort((a, b) => levelRank(a) - levelRank(b));
-  const [activeLevel, setActiveLevel] = useState<string>(levels.includes(LEGACY_LEVEL) ? LEGACY_LEVEL : levels[0] ?? LEGACY_LEVEL);
+  // The level is the user's saved study level (profile), shared with Settings, Search and Dashboard.
+  const { studyLevel: activeLevel, setStudyLevel, levelPending } = useAppSettings();
   const filtered = lessons.filter((l) =>
     (l.level ?? LEGACY_LEVEL) === activeLevel && (activeTab === "semua" || l.category === activeTab));
 
@@ -109,13 +116,13 @@ export default function CourseClientWrapper({
           <p className="muted">{reviewQueue.dueCount ? `${reviewQueue.dueCount} kartu perlu direview` : "Tidak ada kotoba yang perlu direview sekarang."}</p>
         </div>
         <div className="review-stat-chips">
-          <span className="review-stat-chip">Due <strong>{reviewQueue.dueCount}</strong></span>
+          <span className="review-stat-chip">Jatuh tempo <strong>{reviewQueue.dueCount}</strong></span>
           <span className="review-stat-chip">Recall antrean <strong>{reviewQueue.recallRate == null ? "—" : `${reviewQueue.recallRate}%`}</strong></span>
           <span className="review-stat-chip">Total review <strong>{reviewQueue.totalReviewCount}</strong></span>
         </div>
         <p className="review-priority">Prioritas: kartu yang paling dulu jatuh tempo</p>
         {reviewQueue.dueCount > 0 ? (
-          <Link className="btn-primary inline-flex justify-center" href="/review">Mulai Review</Link>
+          <Link className="btn-primary" href="/review">Mulai Review</Link>
         ) : (
           <button className="btn-primary" disabled>Mulai Review</button>
         )}
@@ -146,39 +153,48 @@ export default function CourseClientWrapper({
 
       <div className="course-header-row">
         <div>
-          <h2 className="panel-title" style={{ marginBottom: 4 }}>📚 Kursus</h2>
-          <p className="muted">Pilih kategori dan latihan yang ingin dikerjakan.</p>
+          <h2 className="panel-title course-title"><BookOpen size={22} aria-hidden="true" /> Kursus</h2>
+          <p className="muted">Pilih level, kategori, lalu latihan yang ingin dikerjakan.</p>
         </div>
-        {levels.length > 1 && (
-          <div className="category-tab-bar" aria-label="Level JLPT">
-            {levels.map((level) => (
-              <button key={level} className={`cat-tab-btn ${activeLevel === level ? "active" : ""}`} onClick={() => setActiveLevel(level)}>{level}</button>
+        <div className="course-filters">
+          {levels.length > 1 && (
+            <div className="level-switch">
+              <span className="level-switch-label" id="level-switch-label">Level</span>
+              <div className="level-switch-group" role="group" aria-labelledby="level-switch-label">
+                {levels.map((level) => (
+                  <button key={level} type="button" className="level-switch-btn" aria-pressed={activeLevel === level} disabled={levelPending} onClick={() => isJlptLevel(level) && void setStudyLevel(level)}>{level}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="category-tab-bar" role="group" aria-label="Kategori">
+            {([['semua', 'Semua'], ['kotoba', '語 Kotoba'], ['bunpou', '法 Bunpou'], ['dokkai', '読 Dokkai']] as Array<[Tab, string]>).map(([key, label]) => (
+              <button key={key} type="button" className={`cat-tab-btn ${activeTab === key ? "active" : ""}`} aria-pressed={activeTab === key} onClick={() => setActiveTab(key)}>{label}</button>
             ))}
           </div>
-        )}
-        <div className="category-tab-bar">
-          {([['semua', 'Semua'], ['kotoba', '語 Kotoba'], ['bunpou', '法 Bunpou'], ['dokkai', '読 Dokkai']] as Array<[Tab, string]>).map(([key, label]) => (
-            <button key={key} className={`cat-tab-btn ${activeTab === key ? "active" : ""}`} onClick={() => setActiveTab(key)}>{label}</button>
-          ))}
         </div>
       </div>
 
-      <div className="lesson-cards-grid">
-        {filtered.map((lesson) => (
-          <LessonCard key={lesson.id} lesson={lesson} learning={learning} />
-        ))}
-      </div>
+      {filtered.length ? (
+        <div className="lesson-cards-grid">
+          {filtered.map((lesson) => (
+            <LessonCard key={lesson.id} lesson={lesson} learning={learning} />
+          ))}
+        </div>
+      ) : (
+        <div className="empty-state compact-empty"><p>Belum ada materi {activeTab === "semua" ? "" : `${activeTab} `}untuk level {activeLevel}.</p></div>
+      )}
     </div>
   );
 }
 
 function LessonCard({ lesson, learning }: { lesson: LessonSummary; learning: LearningSummary }) {
-  const status = lessonStatus(lesson, learning);
+  const status = lessonStatus(lesson, learning, useAppSettings().settings.passThreshold);
   const title = `${lesson.category === 'kotoba' ? '語' : lesson.category === 'bunpou' ? '法' : '読'} ${lesson.category === 'kotoba' ? 'Kotoba' : lesson.category === 'bunpou' ? 'Bunpou' : 'Dokkai'}${lesson.level ? ` ${lesson.level}` : ''} — Hari ke-${lesson.dayNumber}`;
   const categoryLabel = lesson.category === 'kotoba' ? '言葉 Kotoba' : lesson.category === 'bunpou' ? '文法 Bunpou' : '読解 Dokkai';
 
   return (
-    <div className="lesson-card fade-in">
+    <article className="lesson-card fade-in">
       <div className="lesson-card-header">
         <div>
           <div className="lesson-card-title">{title}</div>
@@ -194,9 +210,9 @@ function LessonCard({ lesson, learning }: { lesson: LessonSummary; learning: Lea
       </div>
 
       <div className="lesson-card-foot">
-        <Link href={`/lessons/${lesson.id}`} className="lesson-detail-link">Lihat detail materi →</Link>
+        <Link href={`/lessons/${lesson.id}`} className="lesson-detail-link">Lihat detail &amp; analisis <span aria-hidden="true">→</span></Link>
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -205,7 +221,8 @@ function KotobaActions({ lesson, learning }: { lesson: LessonSummary; learning: 
   const arti = best(learning, lesson, 'arti');
   const reading = best(learning, lesson, 'cara_baca');
   const mixed = mixedBest(learning, lesson);
-  const mixedUnlocked = (arti ?? -1) >= 90 && (reading ?? -1) >= 90;
+  const pass = useAppSettings().settings.passThreshold;
+  const mixedUnlocked = (arti ?? -1) >= pass && (reading ?? -1) >= pass;
 
   return (
     <>
@@ -225,7 +242,7 @@ function KotobaActions({ lesson, learning }: { lesson: LessonSummary; learning: 
             <Score value={mixed} />
           </div>
         )}
-        <p className="mixed-action-rule">30 soal · Syarat: Arti &amp; Cara Baca masing-masing minimal 90%</p>
+        <p className="mixed-action-rule">30 soal · Syarat: Arti &amp; Cara Baca masing-masing minimal {pass}%</p>
       </div>
     </>
   );

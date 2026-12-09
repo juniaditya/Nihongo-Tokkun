@@ -45,7 +45,7 @@ export function ReviewExitDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="app-dialog-overlay"
       role="dialog"
       aria-modal="true"
       aria-labelledby="review-exit-title"
@@ -54,28 +54,27 @@ export function ReviewExitDialog({
         if (event.target === event.currentTarget && saveState !== 'saving') onCancel();
       }}
     >
-      <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0d0f1e] p-6 shadow-2xl">
-        <h2 id="review-exit-title" className="mb-2 text-lg font-extrabold text-white">
+      <div className="app-dialog">
+        <h2 id="review-exit-title" className="app-dialog-title">
           Keluar dari Review Kotoba?
         </h2>
-        <p id="review-exit-description" className="mb-3 text-sm leading-relaxed text-slate-400">
-          Kamu sudah mereview <strong className="text-slate-200">{reviewed}</strong> dari {total} kartu.
+        <p id="review-exit-description" className="app-dialog-desc">
+          Kamu sudah mereview <strong>{reviewed}</strong> dari {total} kartu.
           Simpan kartu yang sudah dikerjakan sebelum keluar?
         </p>
         {saveMessage && (
-          <p className={`mb-5 text-xs ${saveState === 'error' ? 'text-red-300' : 'text-slate-400'}`} role={saveState === 'error' ? 'alert' : undefined}>
+          <p className={`app-dialog-note ${saveState === 'error' ? 'is-error' : ''}`} role={saveState === 'error' ? 'alert' : undefined}>
             {saveMessage}
           </p>
         )}
-        {!saveMessage && <div className="mb-5" />}
-
-        <div className="flex justify-end gap-3">
+        
+        <div className="app-dialog-actions">
           <button
             ref={cancelRef}
             type="button"
             onClick={onCancel}
             disabled={saveState === 'saving'}
-            className="rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-300 transition-all hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+            className="btn-ghost"
           >
             Batal
           </button>
@@ -83,7 +82,7 @@ export function ReviewExitDialog({
             type="button"
             onClick={onSaveAndExit}
             disabled={saveState === 'saving' || reviewed === 0}
-            className="rounded-lg border border-teal-500/40 bg-teal-500/10 px-4 py-2 text-sm font-semibold text-teal-200 transition-all hover:border-teal-400 hover:bg-teal-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+            className="btn-primary"
           >
             {saveState === 'saving' ? 'Menyimpan…' : saveState === 'error' ? 'Coba Lagi' : 'Simpan & Keluar'}
           </button>
