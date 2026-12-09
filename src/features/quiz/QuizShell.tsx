@@ -11,6 +11,7 @@ import { QuestionPrompt } from './QuestionPrompt';
 import { AnswerOption } from './AnswerOption';
 import { AnswerFeedback } from './AnswerFeedback';
 import { ExitQuizDialog } from './ExitQuizDialog';
+import { ReportIssueButton } from '@/components/ReportIssueButton';
 import { QuizResult } from './QuizResult';
 import { SectionPicker } from './SectionPicker';
 import { DokkaiSession } from './DokkaiSession';
@@ -243,6 +244,7 @@ function StandardQuizSession({ session }: QuizShellProps) {
                 autoPlayKey={quizTtsReady ? `${currentQuestion.id}:${selectedOption?.id ?? 'answered'}` : null}
                 showSettings
               />
+              <ReportIssueButton sourceId={currentQuestion.sourceId} lessonId={session.lesson.id} context="quiz" />
             </div>
             {session.mode === 'mixed' && <NewMaterialPanel />}
             <section className="quiz-question-card" aria-label={`Soal ${questionIndex + 1} dari ${activeQuestions.length}`}>

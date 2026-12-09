@@ -4435,3 +4435,79 @@ body {
   .settings-segment .level-switch-btn { min-height: var(--control-h-touch); }
 }
 .settings-check-row { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
+
+/* =========================================================
+   RED FLAG (laporkan kesalahan)
+   ========================================================= */
+.quiz-tts-toolbar, .flashcard-tts-toolbar { flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.report-issue-btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 7px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-2);
+  color: var(--ink-soft); font: inherit; font-size: var(--fs-xs); font-weight: 700; cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.report-issue-btn:hover:not(:disabled) { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); background: var(--danger-bg); }
+.report-issue-btn.is-sent { color: var(--success); cursor: default; }
+.report-dialog { display: grid; gap: var(--space-4); max-width: 440px; }
+.report-dialog .app-dialog-title { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.report-dialog .app-dialog-title svg { color: var(--danger); }
+.report-dialog .app-dialog-desc, .report-dialog .app-dialog-note { margin: 0; }
+.report-dialog .app-dialog-actions { margin-top: 0; }
+.report-reasons { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+.report-reasons legend { margin-bottom: var(--space-2); }
+.report-reason {
+  display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 var(--space-3);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; color: var(--ink); font-size: var(--fs-base);
+}
+.report-reason:has(input:checked) { border-color: var(--primary); background: var(--primary-bg); }
+.report-reason input { accent-color: var(--primary); width: 16px; height: 16px; }
+.report-note { min-height: 72px; padding: var(--space-2) var(--space-3); resize: vertical; font-family: inherit; line-height: 1.5; }
+@media (max-width: 767px) {
+  .report-issue-btn { min-height: var(--control-h-touch); }
+  .report-reason { min-height: var(--control-h-touch); }
+}
+
+/* Admin: reports + kotoba editor */
+.settings-page-wide { max-width: 880px; }
+.admin-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); }
+.admin-badge { min-width: 26px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--danger); color: #fff; font-size: var(--fs-xs); font-weight: 800; text-align: center; }
+.report-card { gap: var(--space-3); }
+.report-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
+.report-card-word { margin: 0; font-size: var(--fs-lg); font-weight: 800; color: var(--ink); }
+.report-card-word span { font-size: var(--fs-base); font-weight: 600; color: var(--ink-soft); }
+.report-card-meta { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--ink-muted); }
+.report-count { min-width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--radius-pill); background: var(--danger-bg); color: var(--danger); font-weight: 800; }
+.report-notes { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--fs-sm); color: var(--ink); line-height: 1.5; }
+.report-note-by { color: var(--ink-muted); }
+.report-action { display: inline-flex; align-items: center; gap: 6px; }
+.kotoba-search { gap: var(--space-3); }
+.kotoba-search-row { display: flex; gap: var(--space-2); }
+.kotoba-search-row .btn-primary { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.kotoba-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.kotoba-row { display: flex; align-items: center; gap: var(--space-2); border-bottom: 1px solid var(--line); }
+.kotoba-row:last-child { border-bottom: 0; }
+.kotoba-row-link { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-3) var(--space-2); color: var(--ink); text-decoration: none; border-radius: var(--radius-sm); }
+.kotoba-row-link:hover { background: var(--surface-hover); }
+.kotoba-row-word { font-weight: 700; }
+.kotoba-row-word span { font-weight: 500; color: var(--ink-soft); }
+.kotoba-row-meaning { color: var(--ink-soft); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kotoba-row-meta { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-muted); font-size: var(--fs-xs); white-space: nowrap; }
+.kotoba-row-actions { display: inline-flex; align-items: center; gap: var(--space-2); }
+.kotoba-row-actions .btn-ghost { display: inline-flex; align-items: center; gap: 6px; }
+.kotoba-edit-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3); }
+.kotoba-edit-sub { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-muted); }
+.kotoba-lock-note { display: flex; gap: var(--space-2); align-items: flex-start; margin: 0; padding: var(--space-3); border-radius: var(--radius-sm); background: var(--primary-bg); color: var(--ink); font-size: var(--fs-sm); line-height: 1.5; }
+.kotoba-lock-note svg { flex: none; margin-top: 2px; color: var(--primary); }
+.kotoba-lock-note.is-locked { background: var(--warning-bg); }
+.kotoba-lock-note.is-locked svg { color: var(--warning); }
+.kotoba-textarea { min-height: 72px; padding: var(--space-2) var(--space-3); resize: vertical; font-family: inherit; line-height: 1.5; }
+.settings-input[readonly] { opacity: .7; cursor: not-allowed; }
+.kotoba-section.is-empty { opacity: .75; }
+.kotoba-save-bar { position: sticky; bottom: 0; z-index: 5; padding: var(--space-3) 0; background: linear-gradient(transparent, var(--bg) 30%); }
+.kotoba-save-bar .btn-primary { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 767px) {
+  .kotoba-row { flex-wrap: wrap; }
+  .kotoba-row-link { grid-template-columns: 1fr; gap: 2px; }
+  .kotoba-row-actions { padding: 0 var(--space-2) var(--space-2); }
+  .kotoba-save-bar { bottom: 64px; }
+}

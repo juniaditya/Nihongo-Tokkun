@@ -7,6 +7,7 @@ import { Check, RotateCcw } from 'lucide-react';
 import type { FlashAttemptSubmission, FlashReviewSubmission } from '@/lib/runtimeDtos';
 import type { FlashcardSessionData } from '@/lib/types';
 import { ReviewExitDialog } from './ReviewExitDialog';
+import { ReportIssueButton } from '@/components/ReportIssueButton';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -275,6 +276,13 @@ export function FlashcardShell({ session }: { session: FlashcardSessionData }) {
             autoPlayKey={flipped ? `${card.id}:back:${ttsBackPlaySeq}` : null}
             showSettings
           />
+          {card.sourceType === 'course_kotoba' && (
+            <ReportIssueButton
+              sourceId={card.id}
+              lessonId={card.sourceLessonId ?? session.lesson.id}
+              context={session.mode === 'review' ? 'review' : 'flashcard'}
+            />
+          )}
         </div>
 
         <div className="flashcard-wrap">
