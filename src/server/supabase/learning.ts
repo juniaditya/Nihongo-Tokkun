@@ -2,6 +2,8 @@ import 'server-only';
 
 import { getSupabaseClient } from './client';
 import { getRuntimeUsername } from '../runtimeUser';
+import { getLessonIndex, legacyLessonMap, lessonForAttempt, type LessonRef } from './lessonResolve';
+import { flashcardUnitKey, sectionProgressKey } from '@/lib/levels';
 import type {
   LearningSummary,
   LearningCategory,
@@ -18,6 +20,7 @@ type QuizAttemptRow = {
   duration_ms: number;
   kategori: LearningCategory;
   nomor: number;
+  lesson_id: string | null;
   bagian: string;
   total_soal: number;
   benar: number;
@@ -46,6 +49,7 @@ type FlashAttemptRow = {
   duration_ms: number;
   kategori: string;
   nomor: number;
+  lesson_id: string | null;
   bagian: string;
   total_kartu: number;
   good: number;
@@ -228,21 +232,29 @@ async function fetchCardMeta(sourceIds: string[]): Promise<Map<string, CardMeta>
   return out;
 }
 
+function progressKeyFor(lesson: LessonRef | null, kategori: string, nomor: number, bagian: string): string {
+  // Unresolvable legacy rows keep a namespaced key so they never collide with a lesson UUID.
+  return lesson ? sectionProgressKey(lesson.id, bagian) : `unresolved:${kategori}|${nomor}|${bagian}`;
+}
+
 function updateSectionProgress(
   map: Record<string, SectionProgress>,
+  lesson: LessonRef | null,
   kategori: LearningCategory,
   nomor: number,
   bagian: string,
   score: number,
   completedAt: string | null,
 ) {
-  const key = `${kategori}|${nomor}|${bagian}`;
+  const key = progressKeyFor(lesson, kategori, nomor, bagian);
   const time = millis(completedAt);
   const prev = map[key];
   if (!prev) {
     map[key] = {
       kategori,
       nomor,
+      lessonId: lesson?.id ?? null,
+      level: lesson?.level ?? null,
       bagian,
       attempts: 1,
       bestScore: score,
@@ -265,19 +277,23 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
   const effectiveUsername = username ?? await getRuntimeUsername();
   const sb = getSupabaseClient();
 
-  const [quizRes, flashRes] = await Promise.all([
+  const [quizRes, flashRes, lessonIndex] = await Promise.all([
     sb
       .from('attempts')
-      .select('attempt_id, username, started_at, completed_at, duration_ms, kategori, nomor, bagian, total_soal, benar, salah, skor')
+      .select('attempt_id, username, started_at, completed_at, duration_ms, kategori, nomor, lesson_id, bagian, total_soal, benar, salah, skor')
       .eq('username', effectiveUsername)
       .order('completed_at', { ascending: false }),
     sb
       .from('flashcard_attempts')
-      .select('attempt_id, username, started_at, completed_at, duration_ms, kategori, nomor, bagian, total_kartu, good, again, skor')
+      .select('attempt_id, username, started_at, completed_at, duration_ms, kategori, nomor, lesson_id, bagian, total_kartu, good, again, skor')
       .eq('username', effectiveUsername)
       .neq('kategori', 'review_kotoba')
       .order('completed_at', { ascending: false }),
+    getLessonIndex(),
   ]);
+  const legacyLessons = legacyLessonMap(lessonIndex);
+  const lessonOf = (row: { lesson_id?: string | null; kategori: string; nomor: number }) =>
+    lessonForAttempt(lessonIndex, legacyLessons, row);
 
   if (quizRes.error) throw new Error(`[getLearningSummary:attempts] ${quizRes.error.message}`);
   if (flashRes.error) throw new Error(`[getLearningSummary:flashcard_attempts] ${flashRes.error.message}`);
@@ -306,7 +322,7 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
   for (const att of quizAttempts) {
     if (att.bagian !== 'mixed') {
       const bagian = att.kategori === 'dokkai' ? 'sesi' : att.bagian;
-      updateSectionProgress(byDayBagian, att.kategori, att.nomor, bagian, safeNumber(att.skor), att.completed_at ?? null);
+      updateSectionProgress(byDayBagian, lessonOf(att), att.kategori, att.nomor, bagian, safeNumber(att.skor), att.completed_at ?? null);
     }
   }
 
@@ -327,17 +343,24 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
   }
   for (const entry of mixedGroups.values()) {
     const score = entry.total ? Math.round((entry.correct / entry.total) * 100) : 0;
-    updateSectionProgress(byDayBagian, 'kotoba', entry.parent.nomor, entry.section, score, entry.parent.completed_at ?? null);
+    updateSectionProgress(byDayBagian, lessonOf(entry.parent), 'kotoba', entry.parent.nomor, entry.section, score, entry.parent.completed_at ?? null);
   }
 
   const byFlashcardUnit: Record<string, FlashcardUnitProgress> = {};
+  const flashUnitKey = (att: FlashAttemptRow) => {
+    const lesson = lessonOf(att);
+    return lesson ? flashcardUnitKey(lesson.id) : `unresolved:${att.kategori}|${att.nomor}`;
+  };
   for (const att of flashAttempts) {
-    const key = `${att.kategori}|${att.nomor}`;
+    const key = flashUnitKey(att);
     const existing = byFlashcardUnit[key];
     if (!existing) {
+      const lesson = lessonOf(att);
       byFlashcardUnit[key] = {
         kategori: att.kategori,
         nomor: att.nomor,
+        lessonId: lesson?.id ?? null,
+        level: lesson?.level ?? null,
         bagian: att.bagian || 'latihan',
         attempts: 1,
         bestScore: safeNumber(att.skor),
@@ -367,8 +390,7 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
   for (const row of flashHistory) {
     const parent = flashById.get(row.attempt_id);
     if (!parent) continue;
-    const key = `${parent.kategori}|${parent.nomor}`;
-    const item = byFlashcardUnit[key];
+    const item = byFlashcardUnit[flashUnitKey(parent)];
     if (!item) continue;
     item.totalReviews += 1;
     if (row.result === 'Good') item.good += 1;
@@ -388,14 +410,14 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
     .map(([reason, count]) => ({ reason, count, percentage: totalWithReason ? Math.round((count / totalWithReason) * 100) : 0 }))
     .sort((a, b) => b.count - a.count);
 
-  const questionStats = new Map<string, { attempts: Set<string>; correct: number; wrong: number; responseMs: number; kategori: string; nomor: number; bagian: string }>();
+  const questionStats = new Map<string, { attempts: Set<string>; correct: number; wrong: number; responseMs: number; kategori: string; nomor: number; level: string | null; bagian: string }>();
   for (const answer of answers) {
     if (!answer.question_source_id) continue;
     const parent = quizById.get(answer.attempt_id);
     if (!parent) continue;
     const current = questionStats.get(answer.question_source_id) ?? {
       attempts: new Set<string>(), correct: 0, wrong: 0, responseMs: 0,
-      kategori: parent.kategori, nomor: parent.nomor, bagian: parent.bagian,
+      kategori: parent.kategori, nomor: parent.nomor, level: lessonOf(parent)?.level ?? null, bagian: parent.bagian,
     };
     if (current.attempts.has(answer.attempt_id)) continue;
     current.attempts.add(answer.attempt_id);
@@ -415,6 +437,7 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
         questionText: meta?.prompt || `QuestionID: ${questionId}`,
         kategori: s.kategori,
         nomor: s.nomor,
+        level: s.level,
         bagian: s.bagian,
         attempts,
         correct: s.correct,
@@ -426,13 +449,13 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
     .sort((a, b) => a.accuracy - b.accuracy || b.attempts - a.attempts || b.avgResponseTimeMs - a.avgResponseTimeMs)
     .slice(0, 20);
 
-  const cardStats = new Map<string, { reviews: number; good: number; again: number; responseMs: number; kategori: string; nomor: number; bagian: string }>();
+  const cardStats = new Map<string, { reviews: number; good: number; again: number; responseMs: number; kategori: string; nomor: number; level: string | null; bagian: string }>();
   for (const review of flashHistory) {
     const parent = flashById.get(review.attempt_id);
     if (!parent || !review.card_id) continue;
     const current = cardStats.get(review.card_id) ?? {
       reviews: 0, good: 0, again: 0, responseMs: 0,
-      kategori: parent.kategori, nomor: parent.nomor, bagian: parent.bagian,
+      kategori: parent.kategori, nomor: parent.nomor, level: lessonOf(parent)?.level ?? null, bagian: parent.bagian,
     };
     current.reviews += 1;
     if (review.result === 'Good') current.good += 1; else current.again += 1;
@@ -459,6 +482,7 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
       meaning: meta?.meaning ?? null,
       kategori: s.kategori,
       nomor: s.nomor,
+      level: s.level,
       bagian: s.bagian,
       reviews: s.reviews,
       good: s.good,
@@ -506,6 +530,7 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
       completedAt: a.completed_at ?? null,
       kategori: a.kategori,
       nomor: a.nomor,
+      level: lessonOf(a)?.level ?? null,
       bagian: a.bagian,
       totalCount: a.total_soal,
       score: a.skor,
@@ -517,6 +542,7 @@ export async function getLearningSummary(username?: string): Promise<LearningSum
       completedAt: a.completed_at ?? null,
       kategori: a.kategori,
       nomor: a.nomor,
+      level: lessonOf(a)?.level ?? null,
       bagian: a.bagian || 'latihan',
       totalCount: a.total_kartu,
       score: a.skor,

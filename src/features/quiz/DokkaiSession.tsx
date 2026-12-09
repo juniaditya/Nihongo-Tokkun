@@ -105,10 +105,11 @@ export function DokkaiSession({ session }: { session: QuizSessionData }) {
     completedAt: new Date().toISOString(),
     durationMs: Math.max(0, Date.now() - startedAtMsRef.current),
     kategori: 'dokkai',
+    lessonId: session.lesson.id,
     nomor: session.lesson.lessonNumber,
     bagian: 'sesi',
     answers: finalAnswers,
-  }), [session.lesson.lessonNumber]);
+  }), [session.lesson.id, session.lesson.lessonNumber]);
 
   const saveAttempt = useCallback(async (finalAnswers: QuizAnswerSubmission[]) => {
     if (!finalAnswers.length || saveState === 'saving' || saveState === 'saved') return;

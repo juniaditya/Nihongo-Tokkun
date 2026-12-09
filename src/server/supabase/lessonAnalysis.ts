@@ -223,8 +223,7 @@ export async function getLessonAnalysis(
       .from('attempts')
       .select('attempt_id, completed_at, duration_ms, bagian, total_soal, benar, salah, skor')
       .eq('username', effectiveUsername)
-      .eq('kategori', lesson.category)
-      .eq('nomor', lesson.dayNumber)
+      .eq('lesson_id', lesson.id)
       .order('completed_at', { ascending: false }),
     lesson.category === 'dokkai'
       ? Promise.resolve({ data: [], error: null })
@@ -232,8 +231,7 @@ export async function getLessonAnalysis(
           .from('flashcard_attempts')
           .select('attempt_id, completed_at, duration_ms, bagian, total_kartu, good, again, skor')
           .eq('username', effectiveUsername)
-          .eq('kategori', lesson.category)
-          .eq('nomor', lesson.dayNumber)
+          .eq('lesson_id', lesson.id)
           .order('completed_at', { ascending: false }),
   ]);
 

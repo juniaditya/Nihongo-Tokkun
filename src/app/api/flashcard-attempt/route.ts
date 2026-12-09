@@ -1,6 +1,7 @@
 import { getSupabaseClient } from '@/server/supabase/client';
 import { getRuntimeUsername } from '@/server/runtimeUser';
 import { applyFsrsReview, type FsrsStateInput } from '@/lib/fsrs';
+import { resolveLesson, type LessonRef } from '@/server/supabase/lessonResolve';
 import type { FlashAttemptSubmission } from '@/lib/runtimeDtos';
 
 function writesEnabled() {
@@ -72,13 +73,15 @@ export async function POST(request: Request) {
 
     // Ownership/content validation is server-side. Never trust client-provided
     // source metadata for official or personal cards.
+    let lesson: LessonRef | null = null;
     if (payload.kategori === 'kotoba' || payload.kategori === 'bunpou') {
+      lesson = await resolveLesson(payload.lessonId, payload.kategori, Number(payload.nomor) || 1);
+      if (!lesson) return Response.json({ ok: false, error: 'LESSON_NOT_FOUND' }, { status: 400 });
       const { data: validCards, error: validErr } = await sb
         .from('flashcards')
-        .select('source_id, lessons!inner(category, lesson_number)')
+        .select('source_id')
         .in('source_id', cardIds)
-        .eq('lessons.category', payload.kategori)
-        .eq('lessons.lesson_number', Number(payload.nomor) || 1);
+        .eq('lesson_id', lesson.id);
       if (validErr) throw new Error(validErr.message);
       const validIds = new Set((validCards ?? []).map((row) => String(row.source_id)));
       if (validIds.size !== cardIds.length || cardIds.some((id) => !validIds.has(id))) {
@@ -104,7 +107,8 @@ export async function POST(request: Request) {
       completed_at: payload.completedAt,
       duration_ms: Math.max(0, Number(payload.durationMs) || 0),
       kategori: payload.kategori,
-      nomor: Number(payload.nomor) || 1,
+      nomor: lesson ? lesson.lessonNumber : Number(payload.nomor) || 1,
+      lesson_id: lesson?.id ?? null,
       bagian: payload.bagian || 'latihan',
       total_kartu: payload.reviews.length,
       good,
@@ -148,7 +152,9 @@ export async function POST(request: Request) {
           : isUserKotoba
           ? 'kotoba_tambahan'
           : 'kotoba';
-        const sourceNomor = isReview ? previous!.sourceNomor : Number(payload.nomor) || 1;
+        const sourceNomor = isReview ? previous!.sourceNomor : lesson ? lesson.lessonNumber : Number(payload.nomor) || 1;
+        // Review keeps the stored lesson (RPC coalesces null with the existing value).
+        const sourceLessonId = isReview || isUserKotoba ? null : lesson?.id ?? null;
         const sourceBagian = isReview ? previous!.sourceBagian : isUserKotoba ? 'flashcard' : payload.bagian || 'latihan';
         const next = applyFsrsReview(previous, {
           cardId: review.cardId,
@@ -166,6 +172,7 @@ export async function POST(request: Request) {
           source_kategori: next.sourceKategori,
           source_nomor: next.sourceNomor,
           source_bagian: next.sourceBagian,
+          source_lesson_id: sourceLessonId,
           first_reviewed_at: next.firstReviewedAt,
           last_reviewed_at: next.lastReviewedAt,
           due_at: next.dueAt,

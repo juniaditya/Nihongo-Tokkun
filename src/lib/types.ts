@@ -10,6 +10,7 @@ export interface CourseSummary {
   sourceId: string;
   label: string;
   category: LearningCategory;
+  level?: string;
   dayNumber: number;
   lessonCount: number;
 }
@@ -20,6 +21,8 @@ export interface LessonSummary {
   sourceId: string;
   label: string;
   category: LearningCategory;
+  /** JLPT level code from courses.code (N5..N1). */
+  level?: string;
   dayNumber: number;
   questionCount: number;
   flashcardCount: number;
@@ -88,6 +91,7 @@ export interface RecentActivity {
   completedAt: string | null;
   kategori: string;
   nomor: number;
+  level?: string | null;
   bagian: string;
   totalCount: number;
   score: number;
@@ -105,6 +109,7 @@ export interface HardQuestionSummary {
   questionText: string;
   kategori: string;
   nomor: number;
+  level?: string | null;
   bagian: string;
   attempts: number;
   correct: number;
@@ -120,6 +125,7 @@ export interface HardFlashcardSummary {
   meaning: string | null;
   kategori: string;
   nomor: number;
+  level?: string | null;
   bagian: string;
   reviews: number;
   good: number;
@@ -131,6 +137,8 @@ export interface HardFlashcardSummary {
 export interface SectionProgress {
   kategori: LearningCategory;
   nomor: number;
+  lessonId: string | null;
+  level?: string | null;
   bagian: string;
   attempts: number;
   bestScore: number | null;
@@ -142,6 +150,8 @@ export interface SectionProgress {
 export interface FlashcardUnitProgress {
   kategori: string;
   nomor: number;
+  lessonId: string | null;
+  level?: string | null;
   bagian: string;
   attempts: number;
   bestScore: number | null;
@@ -225,6 +235,7 @@ export interface DashboardSummary extends LearningSummary {
 export interface SearchCard {
   cardId: string;
   category: 'kotoba' | 'bunpou';
+  level?: string | null;
   lessonNumber: number;
   lessonLabel: string;
   front: string;
@@ -263,6 +274,8 @@ export interface FlashcardSessionCard {
   sourceKategori: string;
   sourceNomor: number;
   sourceBagian: string;
+  /** lessons.id of the official lesson this card belongs to (null for personal cards). */
+  sourceLessonId?: string | null;
   dueAt?: string | null;
 }
 
@@ -271,6 +284,7 @@ export interface FlashcardSessionData {
   lesson: {
     id: string | null;
     category: 'kotoba' | 'bunpou' | 'review_kotoba' | 'kotoba_tambahan' | 'bunpou_tambahan';
+    level?: string | null;
     lessonNumber: number;
     label: string;
   };

@@ -16,6 +16,8 @@ export interface QuizAttemptSubmission {
   completedAt: string;
   durationMs: number;
   kategori: 'kotoba' | 'bunpou' | 'dokkai';
+  /** lessons.id — authoritative lesson identity. nomor is kept for legacy display. */
+  lessonId?: string | null;
   nomor: number;
   bagian: string;
   answers: QuizAnswerSubmission[];
@@ -38,6 +40,8 @@ export interface FlashAttemptSubmission {
   completedAt: string;
   durationMs: number;
   kategori: 'kotoba' | 'bunpou' | 'review_kotoba' | 'kotoba_tambahan' | 'bunpou_tambahan';
+  /** lessons.id for official kotoba/bunpou lessons; null for review and personal cards. */
+  lessonId?: string | null;
   nomor: number;
   bagian: string;
   reviews: FlashReviewSubmission[];

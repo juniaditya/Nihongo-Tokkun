@@ -37,7 +37,7 @@ export async function getQuizSession(
   // 1. Fetch lesson metadata
   const { data: lessonRow, error: lessonErr } = await sb
     .from('lessons')
-    .select('id, category, lesson_number, label')
+    .select('id, category, lesson_number, label, courses(code)')
     .eq('id', lessonId)
     .single();
 
@@ -203,6 +203,7 @@ export async function getQuizSession(
     lesson: {
       id: lessonRow.id as string,
       category: lessonRow.category as QuizSessionData['lesson']['category'],
+      level: (Array.isArray(lessonRow.courses) ? lessonRow.courses[0] : lessonRow.courses as { code?: string } | null)?.code ?? null,
       lessonNumber: lessonRow.lesson_number as number,
       label: (lessonRow.label as string) ?? '',
     },

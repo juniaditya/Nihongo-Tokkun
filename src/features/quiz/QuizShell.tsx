@@ -128,11 +128,12 @@ function StandardQuizSession({ session }: QuizShellProps) {
       completedAt,
       durationMs: Math.max(0, Date.now() - startedAtMsRef.current),
       kategori: session.lesson.category,
+      lessonId: session.lesson.id,
       nomor: session.lesson.lessonNumber,
       bagian,
       answers: finalAnswers,
     };
-  }, [currentQuestion?.section, selectedSection, session.lesson.category, session.lesson.lessonNumber, session.mode]);
+  }, [currentQuestion?.section, selectedSection, session.lesson.category, session.lesson.id, session.lesson.lessonNumber, session.mode]);
 
   const saveAttempt = useCallback(async (finalAnswers: QuizAnswerSubmission[]) => {
     if (!finalAnswers.length || saveState === 'saving' || saveState === 'saved') return;

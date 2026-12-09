@@ -4,11 +4,12 @@ import 'server-only';
 import { getSupabaseClient } from './client';
 import { getLearningSummary } from './learning';
 import type { DashboardSummary, LearningCategory } from '@/lib/types';
+import { flashcardUnitKey, sectionProgressKey } from '@/lib/levels';
 
 const BUNPOU_SECTIONS = ['arti_fungsi', 'bentuk_koneksi', 'perbedaan_grammar', 'penggunaan_kalimat'] as const;
 
-function best(summary: Awaited<ReturnType<typeof getLearningSummary>>, cat: LearningCategory, nomor: number, section: string): number | null {
-  const value = summary.completion.byDayBagian[`${cat}|${nomor}|${section}`]?.bestScore;
+function best(summary: Awaited<ReturnType<typeof getLearningSummary>>, lessonId: string, section: string): number | null {
+  const value = summary.completion.byDayBagian[sectionProgressKey(lessonId, section)]?.bestScore;
   return value == null ? null : Number(value);
 }
 
@@ -46,21 +47,21 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
 
   for (const lesson of lessons) {
     if (lesson.category === 'kotoba') {
-      const arti = best(learning, 'kotoba', lesson.lesson_number, 'arti');
-      const reading = best(learning, 'kotoba', lesson.lesson_number, 'cara_baca');
-      const mixed = best(learning, 'kotoba', lesson.lesson_number, 'mixed');
+      const arti = best(learning, lesson.id, 'arti');
+      const reading = best(learning, lesson.id, 'cara_baca');
+      const mixed = best(learning, lesson.id, 'mixed');
       const legacyMixedPassed = ['penggunaan', 'yohou', 'ruigigo']
-        .every((section) => (best(learning, 'kotoba', lesson.lesson_number, section) ?? -1) >= 90);
+        .every((section) => (best(learning, lesson.id, section) ?? -1) >= 90);
       const mixedPassed = mixed != null ? mixed >= 90 : legacyMixedPassed;
       const mastered = (arti ?? -1) >= 90 && (reading ?? -1) >= 90 && mixedPassed;
       if (mastered) mastery.kotoba.mastered += 1;
     } else if (lesson.category === 'bunpou') {
-      const values = BUNPOU_SECTIONS.map((section) => best(learning, 'bunpou', lesson.lesson_number, section)).filter((v): v is number => v != null);
-      const flash = learning.completion.byFlashcardUnit[`bunpou|${lesson.lesson_number}`]?.bestScore;
+      const values = BUNPOU_SECTIONS.map((section) => best(learning, lesson.id, section)).filter((v): v is number => v != null);
+      const flash = learning.completion.byFlashcardUnit[flashcardUnitKey(lesson.id)]?.bestScore;
       if (flash != null) values.push(Number(flash));
       if (values.length && Math.round(values.reduce((a, b) => a + b, 0) / values.length) >= 90) mastery.bunpou.mastered += 1;
     } else {
-      const dokkai = best(learning, 'dokkai', lesson.lesson_number, 'sesi');
+      const dokkai = best(learning, lesson.id, 'sesi');
       if (dokkai != null && dokkai >= 90) mastery.dokkai.mastered += 1;
     }
   }

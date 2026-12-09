@@ -1,5 +1,6 @@
 import { getSupabaseClient } from "@/server/supabase/client";
 import { getRuntimeUsername } from "@/server/runtimeUser";
+import { resolveLesson } from "@/server/supabase/lessonResolve";
 import type { QuizAttemptSubmission } from "@/lib/runtimeDtos";
 
 function writesEnabled() {
@@ -24,10 +25,15 @@ export async function POST(request: Request) {
       return Response.json({ ok: false, error: 'DUPLICATE_OR_BLANK_QUESTION_ID' }, { status: 400 });
     }
 
+    const lesson = await resolveLesson(payload.lessonId, String(payload.kategori), Number(payload.nomor));
+    if (!lesson) {
+      return Response.json({ ok: false, error: 'LESSON_NOT_FOUND' }, { status: 400 });
+    }
+
     const sb = getSupabaseClient();
     const { data: questions, error: qErr } = await sb
       .from('questions')
-      .select('source_id, section, lessons!inner(category, lesson_number), question_options(text, is_correct)')
+      .select('source_id, section, lesson_id, question_options(text, is_correct)')
       .in('source_id', sourceIds);
     if (qErr) throw new Error(qErr.message);
 
@@ -36,11 +42,10 @@ export async function POST(request: Request) {
       const row = raw as unknown as {
         source_id: string;
         section: string;
-        lessons?: { category?: string; lesson_number?: number } | Array<{ category?: string; lesson_number?: number }> | null;
+        lesson_id: string;
         question_options: Array<{ text: string; is_correct: boolean }>;
       };
-      const lesson = Array.isArray(row.lessons) ? row.lessons[0] : row.lessons;
-      if (lesson?.category !== payload.kategori || Number(lesson?.lesson_number) !== Number(payload.nomor)) {
+      if (row.lesson_id !== lesson.id) {
         return Response.json({ ok: false, error: 'QUESTION_NOT_IN_LESSON' }, { status: 400 });
       }
       bySource.set(row.source_id, { section: row.section, options: row.question_options ?? [] });
@@ -96,7 +101,8 @@ export async function POST(request: Request) {
       completed_at: payload.completedAt,
       duration_ms: Math.max(0, Number(payload.durationMs) || 0),
       kategori: payload.kategori,
-      nomor: Number(payload.nomor),
+      nomor: lesson.lessonNumber,
+      lesson_id: lesson.id,
       bagian: payload.bagian,
       total_soal: total,
       benar,

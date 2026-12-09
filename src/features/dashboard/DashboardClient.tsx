@@ -167,7 +167,7 @@ export function DashboardClient({ summary }: { summary: DashboardSummary }) {
                 <span className="hard-pct dashboard-hard-red">{100 - hq.accuracy}% salah</span>
                 <div className="hard-info">
                   <p className="hard-q">{hq.questionText}</p>
-                  <span className="hard-meta">{hq.kategori} {hq.nomor} · {hq.bagian} · {hq.attempts}x dicoba · Akurasi {hq.accuracy}% · {formatDuration(hq.avgResponseTimeMs)}/soal</span>
+                  <span className="hard-meta">{hq.level ? `${hq.level} · ` : ''}{hq.kategori} {hq.nomor} · {hq.bagian} · {hq.attempts}x dicoba · Akurasi {hq.accuracy}% · {formatDuration(hq.avgResponseTimeMs)}/soal</span>
                 </div>
               </div>
             ))}
@@ -185,7 +185,7 @@ export function DashboardClient({ summary }: { summary: DashboardSummary }) {
                 <div className="hard-info">
                   <p className="hard-q">{hc.front}{hc.reading ? <span className="hard-reading"> ({hc.reading})</span> : null}</p>
                   {hc.meaning ? <p className="hard-meaning">{hc.meaning}</p> : null}
-                  <span className="hard-meta">{hc.kategori} {hc.nomor} · Good {hc.goodRate}% · {hc.again}x Again dari {hc.reviews}x review</span>
+                  <span className="hard-meta">{hc.level ? `${hc.level} · ` : ''}{hc.kategori} {hc.nomor} · Good {hc.goodRate}% · {hc.again}x Again dari {hc.reviews}x review</span>
                 </div>
               </div>
             ))}
@@ -199,7 +199,7 @@ export function DashboardClient({ summary }: { summary: DashboardSummary }) {
           {summary.recentAttempts.length ? summary.recentAttempts.map((h) => (
             <div className="hist-row" key={`${h.type}-${h.attemptId}`}>
               <span className="hist-date">{String(h.completedAt ?? '').slice(0, 10)}</span>
-              <span className="hist-day">{h.kategori} {h.nomor}</span>
+              <span className="hist-day">{h.level ? `${h.level} · ` : ''}{h.kategori} {h.nomor}</span>
               <span className="hist-bagian">{h.type === 'flashcard' ? 'Latihan Flashcard' : h.bagian} · {formatDuration(h.durationMs)}</span>
               <span className="hist-score">{h.score}%</span>
             </div>

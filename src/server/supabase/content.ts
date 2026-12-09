@@ -13,6 +13,12 @@ import {
   SearchCard,
 } from '@/lib/types';
 
+type CourseRel = { code?: string } | Array<{ code?: string }> | null | undefined;
+function courseCode(rel: CourseRel): string | undefined {
+  const c = Array.isArray(rel) ? rel[0] : rel;
+  return c?.code ?? undefined;
+}
+
 // --- Courses -------------------------------------------------------
 
 /**
@@ -26,7 +32,7 @@ export async function getAllCourses(): Promise<CourseSummary[]> {
   const sb = getSupabaseClient();
   const { data, error } = await sb
     .from('lessons')
-    .select('id, label, category, lesson_number')
+    .select('id, label, category, lesson_number, courses(code)')
     .order('category')
     .order('lesson_number');
 
@@ -34,13 +40,15 @@ export async function getAllCourses(): Promise<CourseSummary[]> {
 
   const map = new Map<string, CourseSummary>();
   for (const row of data ?? []) {
-    const key = `${row.category}__${row.lesson_number}`;
+    const level = courseCode(row.courses as CourseRel);
+    const key = `${level ?? ''}__${row.category}__${row.lesson_number}`;
     if (!map.has(key)) {
       map.set(key, {
         id: key,
         sourceId: row.id, // lessons has no source_id; use UUID
         label: row.label ?? `${row.category} ${row.lesson_number}`,
         category: row.category as CourseSummary['category'],
+        level,
         dayNumber: row.lesson_number,
         lessonCount: 1,
       });
@@ -71,6 +79,7 @@ export async function getLessons(
       label,
       category,
       lesson_number,
+      courses(code),
       questions(count),
       flashcards(count),
       passages(count)
@@ -85,10 +94,11 @@ export async function getLessons(
 
   return (data ?? []).map((row) => ({
     id: row.id,
-    courseId: `${row.category}__${row.lesson_number}`,
+    courseId: `${courseCode(row.courses as CourseRel) ?? ''}__${row.category}__${row.lesson_number}`,
     sourceId: row.id, // lessons has no source_id — use UUID as surrogate
     label: row.label ?? `${row.category} ${row.lesson_number}`,
     category: row.category as LessonSummary['category'],
+    level: courseCode(row.courses as CourseRel),
     dayNumber: row.lesson_number,
     questionCount: (row.questions as unknown as { count: number }[])?.[0]?.count ?? 0,
     flashcardCount: (row.flashcards as unknown as { count: number }[])?.[0]?.count ?? 0,
@@ -108,6 +118,7 @@ export async function getLessonById(id: string): Promise<LessonSummary | null> {
       label,
       category,
       lesson_number,
+      courses(code),
       questions(count),
       flashcards(count),
       passages(count)
@@ -122,10 +133,11 @@ export async function getLessonById(id: string): Promise<LessonSummary | null> {
 
   return {
     id: data.id,
-    courseId: `${data.category}__${data.lesson_number}`,
+    courseId: `${courseCode(data.courses as CourseRel) ?? ''}__${data.category}__${data.lesson_number}`,
     sourceId: data.id,
     label: data.label ?? `${data.category} ${data.lesson_number}`,
     category: data.category as LessonSummary['category'],
+    level: courseCode(data.courses as CourseRel),
     dayNumber: data.lesson_number,
     questionCount: (data.questions as unknown as { count: number }[])?.[0]?.count ?? 0,
     flashcardCount: (data.flashcards as unknown as { count: number }[])?.[0]?.count ?? 0,
@@ -301,7 +313,7 @@ export async function getSearchCards(): Promise<SearchCard[]> {
   const sb = getSupabaseClient();
   const { data, error } = await sb
     .from('flashcards')
-    .select('source_id, section, front, back, lessons(category, lesson_number, label)')
+    .select('source_id, section, front, back, lessons(category, lesson_number, label, courses(code))')
     .in('section', ['latihan', 'flashcard'])
     .order('source_id');
 
@@ -312,7 +324,7 @@ export async function getSearchCards(): Promise<SearchCard[]> {
       source_id: string;
       front: Record<string, string> | string | null;
       back: Record<string, string> | string | null;
-      lessons?: { category?: string; lesson_number?: number; label?: string | null } | Array<{ category?: string; lesson_number?: number; label?: string | null }> | null;
+      lessons?: { category?: string; lesson_number?: number; label?: string | null; courses?: CourseRel } | Array<{ category?: string; lesson_number?: number; label?: string | null; courses?: CourseRel }> | null;
     };
     const lesson = Array.isArray(row.lessons) ? row.lessons[0] : row.lessons;
     if (!lesson || (lesson.category !== 'kotoba' && lesson.category !== 'bunpou')) return [];
@@ -335,6 +347,7 @@ export async function getSearchCards(): Promise<SearchCard[]> {
     return [{
       cardId: row.source_id,
       category: lesson.category,
+      level: courseCode(lesson.courses) ?? null,
       lessonNumber: Number(lesson.lesson_number) || 0,
       lessonLabel: lesson.label ?? `${lesson.category} ${lesson.lesson_number}`,
       front,

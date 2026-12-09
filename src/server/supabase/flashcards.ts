@@ -46,7 +46,7 @@ export async function getFlashcardSessionForLesson(lessonId: string): Promise<Fl
   const sb = getSupabaseClient();
   const { data: lesson, error: lessonError } = await sb
     .from('lessons')
-    .select('id, category, lesson_number, label')
+    .select('id, category, lesson_number, label, courses(code)')
     .eq('id', lessonId)
     .single();
 
@@ -84,6 +84,7 @@ export async function getFlashcardSessionForLesson(lessonId: string): Promise<Fl
       sourceKategori: category,
       sourceNomor: Number(lesson.lesson_number) || 1,
       sourceBagian: String(row.section ?? 'latihan'),
+      sourceLessonId: String(lesson.id),
     };
   });
 
@@ -92,6 +93,7 @@ export async function getFlashcardSessionForLesson(lessonId: string): Promise<Fl
     lesson: {
       id: String(lesson.id),
       category,
+      level: (Array.isArray(lesson.courses) ? lesson.courses[0] : lesson.courses as { code?: string } | null)?.code ?? null,
       lessonNumber: Number(lesson.lesson_number) || 1,
       label: String(lesson.label ?? `${category} ${lesson.lesson_number}`),
     },

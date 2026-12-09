@@ -58,13 +58,13 @@ export function SearchClient({ cards }: { cards: SearchCard[] }) {
           <p className="search-result-count">{results.length} kartu ditemukan{results.length > shown.length ? ' (menampilkan 200 pertama)' : ''}.</p>
           <div className="search-results">
             {shown.map((item) => {
-              const key = `${item.category}|${item.lessonNumber}|${item.cardId}`;
+              const key = `${item.level ?? ''}|${item.category}|${item.lessonNumber}|${item.cardId}`;
               const open = openKey === key;
               return (
                 <div className="search-card" key={key}>
                   <button className="search-card-head" onClick={() => setOpenKey(open ? null : key)}>
                     <span className="search-card-word">{item.front}</span>
-                    <span className="search-card-meta"><span className="search-card-loc">{item.category === 'kotoba' ? 'Kotoba' : 'Bunpou'} {item.lessonNumber}</span></span>
+                    <span className="search-card-meta"><span className="search-card-loc">{item.level ? `${item.level} · ` : ''}{item.category === 'kotoba' ? 'Kotoba' : 'Bunpou'} {item.lessonNumber}</span></span>
                     <span className="search-card-chev">{open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</span>
                   </button>
                   <div className={`search-card-detail${open ? ' open' : ''}`}>

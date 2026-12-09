@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { BookOpenCheck, Dice5, Layers3, LockKeyhole, RotateCcw, Languages, Mic, Info, Link2, Split, MessageSquare } from "lucide-react";
 import type { LearningSummary, LessonSummary, ReviewQueueSummary, UserMaterialSummary } from "@/lib/types";
+import { LEGACY_LEVEL, flashcardUnitKey, levelRank, sectionProgressKey } from "@/lib/levels";
 
 type Tab = "semua" | "kotoba" | "bunpou" | "dokkai";
 
@@ -21,12 +22,12 @@ const KOTOBA_MIXED = [
 ] as const;
 
 function best(learning: LearningSummary, lesson: LessonSummary, section: string): number | null {
-  const v = learning.completion.byDayBagian[`${lesson.category}|${lesson.dayNumber}|${section}`]?.bestScore;
+  const v = learning.completion.byDayBagian[sectionProgressKey(lesson.id, section)]?.bestScore;
   return v == null ? null : Number(v);
 }
 
 function flashBest(learning: LearningSummary, lesson: LessonSummary): number | null {
-  const v = learning.completion.byFlashcardUnit[`${lesson.category}|${lesson.dayNumber}`]?.bestScore;
+  const v = learning.completion.byFlashcardUnit[flashcardUnitKey(lesson.id)]?.bestScore;
   return v == null ? null : Number(v);
 }
 
@@ -95,7 +96,10 @@ export default function CourseClientWrapper({
   userMaterials: UserMaterialSummary;
 }) {
   const [activeTab, setActiveTab] = useState<Tab>("semua");
-  const filtered = activeTab === "semua" ? lessons : lessons.filter((l) => l.category === activeTab);
+  const levels = [...new Set(lessons.map((l) => l.level ?? LEGACY_LEVEL))].sort((a, b) => levelRank(a) - levelRank(b));
+  const [activeLevel, setActiveLevel] = useState<string>(levels.includes(LEGACY_LEVEL) ? LEGACY_LEVEL : levels[0] ?? LEGACY_LEVEL);
+  const filtered = lessons.filter((l) =>
+    (l.level ?? LEGACY_LEVEL) === activeLevel && (activeTab === "semua" || l.category === activeTab));
 
   return (
     <div className="panel fade-in">
@@ -145,6 +149,13 @@ export default function CourseClientWrapper({
           <h2 className="panel-title" style={{ marginBottom: 4 }}>📚 Kursus</h2>
           <p className="muted">Pilih kategori dan latihan yang ingin dikerjakan.</p>
         </div>
+        {levels.length > 1 && (
+          <div className="category-tab-bar" aria-label="Level JLPT">
+            {levels.map((level) => (
+              <button key={level} className={`cat-tab-btn ${activeLevel === level ? "active" : ""}`} onClick={() => setActiveLevel(level)}>{level}</button>
+            ))}
+          </div>
+        )}
         <div className="category-tab-bar">
           {([['semua', 'Semua'], ['kotoba', '語 Kotoba'], ['bunpou', '法 Bunpou'], ['dokkai', '読 Dokkai']] as Array<[Tab, string]>).map(([key, label]) => (
             <button key={key} className={`cat-tab-btn ${activeTab === key ? "active" : ""}`} onClick={() => setActiveTab(key)}>{label}</button>
@@ -163,7 +174,7 @@ export default function CourseClientWrapper({
 
 function LessonCard({ lesson, learning }: { lesson: LessonSummary; learning: LearningSummary }) {
   const status = lessonStatus(lesson, learning);
-  const title = `${lesson.category === 'kotoba' ? '語' : lesson.category === 'bunpou' ? '法' : '読'} ${lesson.category === 'kotoba' ? 'Kotoba' : lesson.category === 'bunpou' ? 'Bunpou' : 'Dokkai'} — Hari ke-${lesson.dayNumber}`;
+  const title = `${lesson.category === 'kotoba' ? '語' : lesson.category === 'bunpou' ? '法' : '読'} ${lesson.category === 'kotoba' ? 'Kotoba' : lesson.category === 'bunpou' ? 'Bunpou' : 'Dokkai'}${lesson.level ? ` ${lesson.level}` : ''} — Hari ke-${lesson.dayNumber}`;
   const categoryLabel = lesson.category === 'kotoba' ? '言葉 Kotoba' : lesson.category === 'bunpou' ? '文法 Bunpou' : '読解 Dokkai';
 
   return (

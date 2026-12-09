@@ -73,7 +73,7 @@ export default async function LessonPage({ params }: { params: Promise<{ id: str
         <div>
           <p className="eyebrow">{categoryLabel}</p>
           <h1 className="lesson-detail-title">{lesson.label || `${lesson.category} ${lesson.dayNumber}`}</h1>
-          <p className="muted">Hari ke-{lesson.dayNumber} · progress dan analisis langsung dari Supabase</p>
+          <p className="muted">{lesson.level ? `${lesson.level} · ` : ''}Hari ke-{lesson.dayNumber} · progress dan analisis langsung dari Supabase</p>
         </div>
       </div>
 

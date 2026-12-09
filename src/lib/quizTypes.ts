@@ -54,6 +54,7 @@ export interface QuizSessionData {
   lesson: {
     id: string;
     category: 'kotoba' | 'bunpou' | 'dokkai';
+    level?: string | null;
     lessonNumber: number;
     label: string;
   };

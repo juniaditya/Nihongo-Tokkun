@@ -68,6 +68,7 @@ export function FlashcardShell({ session }: { session: FlashcardSessionData }) {
       completedAt,
       durationMs: Math.max(0, Date.now() - startedAtMsRef.current),
       kategori: session.lesson.category,
+      lessonId: session.mode === 'lesson' ? session.lesson.id : null,
       nomor: session.lesson.lessonNumber,
       bagian: session.mode === 'review' || session.lesson.category === 'kotoba_tambahan' || session.lesson.category === 'bunpou_tambahan' ? 'flashcard' : 'latihan',
       reviews: finalReviews,
@@ -91,7 +92,7 @@ export function FlashcardShell({ session }: { session: FlashcardSessionData }) {
       setSaveMessage(error instanceof Error ? error.message : String(error));
       return false;
     }
-  }, [localScore, saveState, session.lesson.category, session.lesson.lessonNumber, session.mode]);
+  }, [localScore, saveState, session.lesson.category, session.lesson.id, session.lesson.lessonNumber, session.mode]);
 
   const grade = useCallback((result: Grade) => {
     if (!card || !flipped || saveState === 'saving') return;
