@@ -60,6 +60,10 @@ function StandardQuizSession({ session }: QuizShellProps) {
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveMessage, setSaveMessage] = useState('');
   const [serverScore, setServerScore] = useState<number | null>(null);
+  // "Ulangi yang salah": a practice round over this session's wrong questions.
+  const [practiceRound, setPracticeRound] = useState(false);
+  const [wrongIds, setWrongIds] = useState<string[]>([]);
+  const noSave = Boolean(session.practice) || practiceRound;
 
   const startedAtRef = useRef(new Date().toISOString());
   const startedAtMsRef = useRef(Date.now());
@@ -85,6 +89,8 @@ function StandardQuizSession({ session }: QuizShellProps) {
     const filtered = sec == null ? session.questions : session.questions.filter((q) => q.section === sec);
     setSelectedSection(sec);
     setActiveQuestions(filtered);
+    setPracticeRound(false);
+    setWrongIds([]);
     setQuestionIndex(0);
     setSelectedOption(null);
     setCorrect(0);
@@ -114,6 +120,7 @@ function StandardQuizSession({ session }: QuizShellProps) {
     };
     setSelectedOption(option);
     if (option.isCorrect) setCorrect((value) => value + 1);
+    else setWrongIds((ids) => (ids.includes(currentQuestion.id) ? ids : [...ids, currentQuestion.id]));
   }, [currentQuestion, questionIndex, selectedOption]);
 
   const buildPayload = useCallback((finalAnswers: QuizAnswerSubmission[]): QuizAttemptSubmission => {
@@ -160,8 +167,8 @@ function StandardQuizSession({ session }: QuizShellProps) {
   const handleNext = useCallback(() => {
     const pending = pendingAnswerRef.current;
     if (!pending || !selectedOption) return;
-    if (!selectedOption.isCorrect && !wrongReason) return;
-    if (!selectedOption.isCorrect && wrongReason === 'lainnya' && !wrongReasonOther.trim()) return;
+    if (!noSave && !selectedOption.isCorrect && !wrongReason) return;
+    if (!noSave && !selectedOption.isCorrect && wrongReason === 'lainnya' && !wrongReasonOther.trim()) return;
     const completedAnswer: QuizAnswerSubmission = {
       ...pending,
       wrongReason: selectedOption.isCorrect ? '' : wrongReason,
@@ -176,19 +183,54 @@ function StandardQuizSession({ session }: QuizShellProps) {
 
     if (isLast) {
       setPhase('quiz_done');
-      void saveAttempt(nextAnswers);
+      if (noSave) {
+        setSaveState('saved');
+        setSaveMessage('Latihan ulang — tidak mengubah skor pelajaran.');
+      } else {
+        void saveAttempt(nextAnswers);
+      }
     } else {
       setQuestionIndex((value) => value + 1);
       setSelectedOption(null);
       questionStartedAtMsRef.current = Date.now();
     }
-  }, [answers, isLast, saveAttempt, selectedOption, wrongReason, wrongReasonOther]);
+  }, [answers, isLast, noSave, saveAttempt, selectedOption, wrongReason, wrongReasonOther]);
 
   const handleExitRequest = useCallback(() => setPhase('exit_confirm'), []);
   const handleExitCancel = useCallback(() => setPhase('quiz_active'), []);
   const handleExitConfirm = useCallback(() => router.push('/courses'), [router]);
 
+  const resetRound = useCallback(() => {
+    setQuestionIndex(0);
+    setSelectedOption(null);
+    setCorrect(0);
+    setAnswers([]);
+    setWrongIds([]);
+    finalAnswersRef.current = [];
+    pendingAnswerRef.current = null;
+    setWrongReason('');
+    setWrongReasonOther('');
+    setSaveState('idle');
+    setSaveMessage('');
+    setServerScore(null);
+    resetAttemptClock();
+  }, [resetAttemptClock]);
+
+  const handleRetryWrong = useCallback(() => {
+    const wrong = new Set(wrongIds);
+    const questions = activeQuestions.filter((q) => wrong.has(q.id));
+    if (!questions.length) return;
+    // Fresh option order for the second try.
+    setActiveQuestions(questions.map((q) => ({ ...q, options: [...q.options].sort(() => Math.random() - 0.5) })));
+    resetRound();
+    setPracticeRound(true);
+    setPhase('quiz_active');
+  }, [activeQuestions, resetRound, wrongIds]);
+
   const handleRetry = useCallback(() => {
+    setPracticeRound(false);
+    setActiveQuestions(selectedSection == null ? session.questions : session.questions.filter((q) => q.section === selectedSection));
+    setWrongIds([]);
     setQuestionIndex(0);
     setSelectedOption(null);
     setCorrect(0);
@@ -202,7 +244,7 @@ function StandardQuizSession({ session }: QuizShellProps) {
     setServerScore(null);
     resetAttemptClock();
     setPhase(skipPicker ? 'quiz_active' : 'section_pick');
-  }, [resetAttemptClock, skipPicker]);
+  }, [resetAttemptClock, selectedSection, session.questions, skipPicker]);
 
   const currentPassage = currentQuestion?.passageSourceId != null ? session.passages[currentQuestion.passageSourceId] ?? null : null;
   const quizTtsReady = selectedOption != null;
@@ -244,7 +286,7 @@ function StandardQuizSession({ session }: QuizShellProps) {
                 autoPlayKey={quizTtsReady ? `${currentQuestion.id}:${selectedOption?.id ?? 'answered'}` : null}
                 showSettings
               />
-              <ReportIssueButton sourceId={currentQuestion.sourceId} lessonId={session.lesson.id} context="quiz" />
+              <ReportIssueButton sourceId={currentQuestion.sourceId} lessonId={session.practice ? null : session.lesson.id} context={noSave ? 'review' : 'quiz'} />
             </div>
             {session.mode === 'mixed' && <NewMaterialPanel />}
             <section className="quiz-question-card" aria-label={`Soal ${questionIndex + 1} dari ${activeQuestions.length}`}>
@@ -264,6 +306,7 @@ function StandardQuizSession({ session }: QuizShellProps) {
                   wrongReasonOther={wrongReasonOther}
                   onWrongReasonChange={setWrongReason}
                   onWrongReasonOtherChange={setWrongReasonOther}
+                  askReason={!noSave}
                 />
               )}
             </section>
@@ -281,6 +324,10 @@ function StandardQuizSession({ session }: QuizShellProps) {
             saveMessage={saveMessage}
             onRetrySave={() => void saveAttempt(finalAnswersRef.current)}
             serverScore={serverScore}
+            wrongCount={wrongIds.length}
+            onRetryWrong={handleRetryWrong}
+            practice={noSave}
+            backHref={session.practice?.backHref}
           />
         )}
       </div>

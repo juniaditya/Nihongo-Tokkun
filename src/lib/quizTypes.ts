@@ -68,4 +68,9 @@ export interface QuizSessionData {
   questions: QuizQuestion[];
   /** Passages keyed by source_id. Empty for non-Dokkai lessons. */
   passages: Record<string, QuizPassage>;
+  /**
+   * Practice-only session (e.g. Latihan Kata Lemah across lessons): answers are
+   * never saved, so lesson scores and progress keys are untouched.
+   */
+  practice?: { title: string; backHref: string } | null;
 }

@@ -4,43 +4,11 @@ import 'server-only';
 import { getSupabaseClient } from './client';
 import { getLearningSummary } from './learning';
 import { getAppSettings, getStudyLevel } from './settings';
-import type { DashboardSummary, KotobaDashboardStats, LearningCategory } from '@/lib/types';
-import { getRuntimeUsername } from '../runtimeUser';
+import type { DashboardSummary, LearningCategory } from '@/lib/types';
+import { getKotobaStats } from './kotobaStats';
 import { LEGACY_LEVEL, flashcardUnitKey, sectionProgressKey } from '@/lib/levels';
 
 const BUNPOU_SECTIONS = ['arti_fungsi', 'bentuk_koneksi', 'perbedaan_grammar', 'penggunaan_kalimat'] as const;
-
-/** Stability (days) at which an FSRS card counts as "dikuasai". */
-const MASTERY_STABILITY_DAYS = 21;
-
-async function getKotobaStats(studyLevel: string): Promise<KotobaDashboardStats | null> {
-  try {
-    const username = await getRuntimeUsername();
-    const { data, error } = await getSupabaseClient().rpc('dashboard_kotoba_stats', {
-      p_username: username,
-      p_level: studyLevel,
-      p_mastery_days: MASTERY_STABILITY_DAYS,
-      p_tz: 'Asia/Makassar',
-    });
-    if (error || !data) {
-      if (error) console.warn('[getDashboardSummary:kotobaStats]', error.message);
-      return null;
-    }
-    const raw = data as {
-      vocab?: { total?: number; mastered?: number; learning?: number };
-      today?: { due_now?: number; cards_today?: number; answers_today?: number };
-      weak?: KotobaDashboardStats['weak'];
-    };
-    return {
-      vocab: { total: Number(raw.vocab?.total ?? 0), mastered: Number(raw.vocab?.mastered ?? 0), learning: Number(raw.vocab?.learning ?? 0) },
-      today: { dueNow: Number(raw.today?.due_now ?? 0), cardsToday: Number(raw.today?.cards_today ?? 0), answersToday: Number(raw.today?.answers_today ?? 0) },
-      weak: (raw.weak ?? []).map((w) => ({ ...w, wrong: Number(w.wrong), total: Number(w.total), lessonNumber: Number(w.lessonNumber) })),
-    };
-  } catch (error) {
-    console.warn('[getDashboardSummary:kotobaStats]', error instanceof Error ? error.message : error);
-    return null;
-  }
-}
 
 function best(summary: Awaited<ReturnType<typeof getLearningSummary>>, lessonId: string, section: string): number | null {
   const value = summary.completion.byDayBagian[sectionProgressKey(lessonId, section)]?.bestScore;

@@ -19,6 +19,8 @@ interface AnswerFeedbackProps {
   wrongReasonOther: string;
   onWrongReasonChange: (value: WrongReasonKey | '') => void;
   onWrongReasonOtherChange: (value: string) => void;
+  /** False in practice rounds, where nothing is saved. */
+  askReason?: boolean;
 }
 
 export function AnswerFeedback({
@@ -30,9 +32,10 @@ export function AnswerFeedback({
   wrongReasonOther,
   onWrongReasonChange,
   onWrongReasonOtherChange,
+  askReason = true,
 }: AnswerFeedbackProps) {
   const isCorrect = selectedOption.isCorrect;
-  const reasonReady = isCorrect || (wrongReason !== '' && (wrongReason !== 'lainnya' || wrongReasonOther.trim() !== ''));
+  const reasonReady = isCorrect || !askReason || (wrongReason !== '' && (wrongReason !== 'lainnya' || wrongReasonOther.trim() !== ''));
 
   return (
     <div
@@ -56,7 +59,7 @@ export function AnswerFeedback({
         </div>
       )}
 
-      {!isCorrect && (
+      {!isCorrect && askReason && (
         <div className="wrong-reason-panel">
           <p className="wrong-reason-title">Kenapa jawabanmu salah?</p>
           <div className="wrong-reason-options">

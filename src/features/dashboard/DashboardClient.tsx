@@ -332,6 +332,12 @@ function WeakWords({ words }: { words: KotobaDashboardStats["weak"] }) {
           ))}
         </ul>
       ) : <p className="muted">Belum ada kata yang salah 2 kali atau lebih. Mantap!</p>}
+      {words.length > 0 && (
+        <div className="weak-actions">
+          <Link className="btn-primary" href="/review/kata-lemah"><Repeat size={16} aria-hidden="true" /> Latihan kata lemah</Link>
+          <span className="settings-field-hint">Latihan ulang tidak mengubah skor pelajaran.</span>
+        </div>
+      )}
     </section>
   );
 }
