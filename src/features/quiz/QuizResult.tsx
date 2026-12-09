@@ -20,6 +20,9 @@ interface QuizResultProps {
   practice?: boolean;
   /** Where "Kembali" goes for practice sessions outside a lesson. */
   backHref?: string;
+  breakdown?: Array<{ label: string; correct: number; total: number }>;
+  note?: string;
+  durationMs?: number;
 }
 
 export function QuizResult({
@@ -36,6 +39,9 @@ export function QuizResult({
   onRetryWrong,
   practice = false,
   backHref,
+  breakdown,
+  note,
+  durationMs = 0,
 }: QuizResultProps) {
   const localPct = total > 0 ? Math.round((correct / total) * 100) : 0;
   const pct = serverScore ?? localPct;
@@ -57,6 +63,24 @@ export function QuizResult({
       </div>
       <p className={`result-grade result-tone-${grade.tone}`}>{practice ? (pct === 100 ? 'Semua benar!' : 'Latihan selesai') : grade.label}</p>
       <p className="result-sub">{lessonLabel}</p>
+
+      {breakdown && breakdown.length > 0 && (
+        <ul className="result-breakdown" aria-label="Skor per bagian">
+          {breakdown.map((part) => {
+            const partPct = part.total ? Math.round((part.correct / part.total) * 100) : 0;
+            return (
+              <li key={part.label}>
+                <span lang="ja">{part.label}</span>
+                <span className="result-breakdown-track" aria-hidden="true"><i style={{ width: `${partPct}%` }} /></span>
+                <strong>{part.correct}/{part.total}</strong>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {practice && durationMs > 0 && (
+        <p className="result-sub">Waktu {Math.floor(durationMs / 60000)}m {Math.round((durationMs % 60000) / 1000)}s{note ? ` · ${note}` : ''}</p>
+      )}
 
       <p className={`save-note ${saveState === 'error' ? 'err' : ''}`}>
         {saveMessage || (saveState === 'saving' ? 'Menyimpan progress ke Supabase...' : 'Menyiapkan hasil...')}

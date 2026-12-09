@@ -72,5 +72,12 @@ export interface QuizSessionData {
    * Practice-only session (e.g. Latihan Kata Lemah across lessons): answers are
    * never saved, so lesson scores and progress keys are untouched.
    */
-  practice?: { title: string; backHref: string } | null;
+  practice?: {
+    title: string;
+    backHref: string;
+    /** section → label: show a per-part score breakdown on the result screen. */
+    breakdown?: Record<string, string>;
+    /** Short line shown on the result screen. */
+    note?: string;
+  } | null;
 }

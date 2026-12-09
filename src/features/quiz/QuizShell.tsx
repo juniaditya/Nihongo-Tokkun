@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { QuizSessionData, QuizQuestion, QuizOption } from '@/lib/quizTypes';
 import type { QuizAnswerSubmission, QuizAttemptSubmission, WrongReasonKey } from '@/lib/runtimeDtos';
@@ -185,7 +185,7 @@ function StandardQuizSession({ session }: QuizShellProps) {
       setPhase('quiz_done');
       if (noSave) {
         setSaveState('saved');
-        setSaveMessage('Latihan ulang — tidak mengubah skor pelajaran.');
+        setSaveMessage('Latihan bebas — tidak disimpan dan tidak mengubah skor pelajaran.');
       } else {
         void saveAttempt(nextAnswers);
       }
@@ -245,6 +245,19 @@ function StandardQuizSession({ session }: QuizShellProps) {
     resetAttemptClock();
     setPhase(skipPicker ? 'quiz_active' : 'section_pick');
   }, [resetAttemptClock, selectedSection, session.questions, skipPicker]);
+
+  // Per-part score for practice sessions that ask for it (Mini-test).
+  const breakdown = useMemo(() => {
+    const labels = session.practice?.breakdown;
+    if (!labels || phase !== 'quiz_done') return undefined;
+    const sectionOf = new Map(activeQuestions.map((q) => [q.sourceId, q.section]));
+    const wrong = new Set(wrongIds);
+    const wrongSources = new Set(activeQuestions.filter((q) => wrong.has(q.id)).map((q) => q.sourceId));
+    return Object.entries(labels).map(([section, label]) => {
+      const inPart = answers.filter((a) => sectionOf.get(a.questionSourceId) === section);
+      return { label, total: inPart.length, correct: inPart.filter((a) => !wrongSources.has(a.questionSourceId)).length };
+    }).filter((part) => part.total > 0);
+  }, [activeQuestions, answers, phase, session.practice?.breakdown, wrongIds]);
 
   const currentPassage = currentQuestion?.passageSourceId != null ? session.passages[currentQuestion.passageSourceId] ?? null : null;
   const quizTtsReady = selectedOption != null;
@@ -328,6 +341,9 @@ function StandardQuizSession({ session }: QuizShellProps) {
             onRetryWrong={handleRetryWrong}
             practice={noSave}
             backHref={session.practice?.backHref}
+            breakdown={breakdown}
+            note={practiceRound ? undefined : session.practice?.note}
+            durationMs={answers.length ? Math.max(0, Date.parse(answers[answers.length - 1].answeredAt) - Date.parse(startedAtRef.current)) : 0}
           />
         )}
       </div>

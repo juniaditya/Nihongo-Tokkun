@@ -4524,7 +4524,8 @@ body {
 .today-due { margin: 0; font-size: var(--fs-lg); color: var(--ink); }
 .today-due strong { font-size: 1.4em; font-weight: 800; }
 .today-sub { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--ink-soft); }
-.today-actions .btn-primary { display: inline-flex; align-items: center; gap: 6px; }
+.today-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.today-actions .btn-primary, .today-actions .btn-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .vocab-headline { display: flex; align-items: baseline; gap: var(--space-2); margin: 0 0 var(--space-2); color: var(--ink-soft); }
 .vocab-headline strong { font-size: var(--fs-lg); color: var(--ink); }
 .vocab-headline .mastery-pct { margin-left: auto; }
@@ -4545,7 +4546,7 @@ body {
 .weak-stat { font-size: var(--fs-xs); font-weight: 700; color: var(--danger); white-space: nowrap; }
 @media (max-width: 767px) {
   .today-card { padding: var(--space-4); }
-  .today-actions, .today-actions .btn-primary { width: 100%; justify-content: center; }
+  .today-actions, .today-actions .btn-primary, .today-actions .btn-ghost { width: 100%; justify-content: center; }
   .weak-row { grid-template-columns: 1fr auto; }
   .weak-meaning { grid-column: 1; grid-row: 2; }
   .weak-stat { grid-row: 1 / span 2; grid-column: 2; }
@@ -4553,3 +4554,7 @@ body {
 .weak-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
 .weak-actions .btn-primary { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 767px) { .weak-actions .btn-primary { width: 100%; justify-content: center; } }
+.result-breakdown { display: grid; gap: var(--space-2); width: min(100%, 360px); margin: var(--space-3) auto; padding: 0; list-style: none; }
+.result-breakdown li { display: grid; grid-template-columns: 7em 1fr auto; align-items: center; gap: var(--space-3); font-size: var(--fs-sm); color: var(--ink); }
+.result-breakdown-track { height: 8px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-2); }
+.result-breakdown-track i { display: block; height: 100%; background: var(--primary); }

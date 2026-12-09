@@ -276,6 +276,9 @@ function TodayCard({ stats }: { stats: KotobaDashboardStats }) {
         {dueNow > 0
           ? <Link className="btn-primary" href="/review"><Repeat size={16} aria-hidden="true" /> Mulai Review</Link>
           : <Link className="btn-primary" href="/courses"><BookOpenCheck size={16} aria-hidden="true" /> Buka Kursus</Link>}
+        <Link className="btn-ghost" href="/review/mini-test" title="20 soal gaya JLPT: 漢字読み, 文脈規定, 言い換え類義, 用法">
+          <Target size={16} aria-hidden="true" /> Mini-test <span lang="ja">文字・語彙</span>
+        </Link>
       </div>
     </section>
   );
