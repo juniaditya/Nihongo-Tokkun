@@ -4,13 +4,14 @@
  * Rencana: docs/KOTOBA_MIGRATION_PLAN.md
  *
  * Bergantung pada fungsi di Code.js: supabaseRequest_, requireSupabaseOperator_.
+ * Detail kamus, relasi kata, dan contoh kalimat (kolom AR–BF) ada di Code_KotobaDetail.js.
  * Menu dipasang lewat addKotobaMasterMenu_() — panggil dari onOpen() di Code.js.
  * ============================================================
  */
 
 var KM_SHEET_NAME = 'Kotoba Master';
 var KM_DATA_START_ROW = 3;
-var KM_COLS = 43;               // A..AQ
+var KM_COLS = 43;               // A..AQ (soal); kolom detail AR..BF ada di Code_KotobaDetail.js
 var KM_PUSH_BATCH = 200;
 var KM_LEVELS = ['N5', 'N4', 'N3', 'N2', 'N1'];
 
@@ -56,7 +57,11 @@ function kmOptKey_(s) {
 }
 
 function kmIsBlankRow_(row) {
-  for (var c = 1; c < KM_COLS; c++) if (kmCell_(row[c]) !== '') return false;
+  for (var c = 1; c < row.length; c++) {
+    var v = kmCell_(row[c]);
+    // Checkbox "Biasa Kana" yang tidak dicentang terbaca FALSE di setiap baris.
+    if (v !== '' && !(c === KM_DETAIL_COL.usuallyKana && v.toUpperCase() === 'FALSE')) return false;
+  }
   return true;
 }
 
@@ -182,22 +187,31 @@ function kmReadValues_(sheet) {
   var last = sheet.getLastRow();
   if (last < KM_DATA_START_ROW) return [];
   // getDisplayValues: teks persis seperti tampil (tanpa konversi tanggal/angka).
-  return sheet.getRange(KM_DATA_START_ROW, 1, last - KM_DATA_START_ROW + 1, KM_COLS).getDisplayValues();
+  // Kolom detail (AR..AX) mungkin belum ada sebelum "Siapkan Detail Kamus" dijalankan.
+  var width = kmSheetWidth_(sheet);
+  return sheet.getRange(KM_DATA_START_ROW, 1, last - KM_DATA_START_ROW + 1, width).getDisplayValues()
+    .map(function (r) { while (r.length < KM_TOTAL_COLS) r.push(''); return r; });
 }
 
-/** Tandai masalah: reset warna/catatan di area data, lalu warnai sel bermasalah. */
+function kmSheetWidth_(sheet) {
+  return Math.min(KM_TOTAL_COLS, sheet.getMaxColumns());
+}
+
+/** Tandai masalah: reset warna/catatan di area data, lalu warnai sel bermasalah (merah menang atas kuning). */
 function kmMarkIssues_(sheet, rowCount, issues, color) {
   if (rowCount < 1) return;
-  var range = sheet.getRange(KM_DATA_START_ROW, 1, rowCount, KM_COLS);
+  var width = kmSheetWidth_(sheet);
+  var range = sheet.getRange(KM_DATA_START_ROW, 1, rowCount, width);
   var bg = [], notes = [];
   for (var r = 0; r < rowCount; r++) {
-    bg.push(new Array(KM_COLS).fill(null));
-    notes.push(new Array(KM_COLS).fill(''));
+    bg.push(new Array(width).fill(null));
+    notes.push(new Array(width).fill(''));
   }
   issues.forEach(function (it) {
     var r = it.rowNo - KM_DATA_START_ROW;
-    if (r < 0 || r >= rowCount) return;
-    bg[r][it.col] = color || KM_COLOR_ERROR;
+    if (r < 0 || r >= rowCount || it.col >= width) return;
+    var c = it.color || color || KM_COLOR_ERROR;
+    if (bg[r][it.col] !== KM_COLOR_ERROR) bg[r][it.col] = c;
     notes[r][it.col] = notes[r][it.col] ? notes[r][it.col] + '\n' + it.msg : it.msg;
   });
   range.setBackgrounds(bg);
@@ -210,10 +224,25 @@ function kmValidateSheet() {
   var sheet = kmGetSheet_();
   var values = kmReadValues_(sheet);
   var built = kmBuildPushRows_(values, KM_DATA_START_ROW);
-  kmMarkIssues_(sheet, values.length, built.issues);
+  var detail = kdCollect_(values, built.rows);
+  kmMarkIssues_(sheet, values.length, built.issues.concat(detail.masterIssues));
   var badRows = {};
   built.issues.forEach(function (it) { badRows[it.rowNo] = true; });
-  return { ok: built.issues.length === 0, rows: built.rows.length, issues: built.issues.length, badRows: Object.keys(badRows).length };
+  var contoh = 0, relasi = 0;
+  Object.keys(detail.byKey).forEach(function (k) {
+    contoh += detail.byKey[k].examples.length;
+    relasi += detail.byKey[k].relations.length;
+  });
+  return {
+    ok: built.issues.length === 0 && !detail.blocked,
+    rows: built.rows.length, issues: built.issues.length, badRows: Object.keys(badRows).length,
+    detail: {
+      kataDitahan: detail.blocked,
+      peringatanRelasi: detail.masterIssues.filter(function (m) { return m.color === KM_COLOR_WARN; }).length,
+      contohSiapPush: contoh,
+      relasiSiapPush: relasi
+    }
+  };
 }
 
 /* ---------------- push ---------------- */
@@ -222,13 +251,11 @@ function kmRpc_(name, payload) {
   return supabaseRequest_('rpc/' + name, { method: 'post', payload: payload || {} });
 }
 
-var KM_SYNC_CHUNK = 25;          // lesson per panggilan sync (±1,5 detik per 10 lesson)
-var KM_SYNC_MAX_LESSON = 200;
 var KM_MIN_VALID_RATIO = 0.5;    // tolak push kalau lebih dari separuh baris bermasalah
 
 /**
  * Push semua baris valid. Baris bermasalah dilewati (ditandai merah), tidak menghentikan push.
- * Setelah finalize, isi Supabase langsung disinkron ke tabel yang dibaca web app.
+ * Web app membaca tabel kotoba_* langsung (Fase 6), jadi tidak ada sinkron setelah push.
  */
 function kmPushAll() {
   requireSupabaseOperator_();
@@ -248,6 +275,8 @@ function kmPushAll() {
         ' baris bermasalah. Sheet kemungkinan rusak (kolom bergeser?). Cek sel merah.');
     }
 
+    var detail = kdCollect_(values, built.rows);
+
     var runId = kmRpc_('start_kotoba_push');
     var totals = { inserted: 0, updated: 0, unchanged: 0 };
     var idByRow = {};
@@ -261,6 +290,11 @@ function kmPushAll() {
         (res.ids || []).forEach(function (x) { idByRow[x.row] = x.id; });
         Array.prototype.push.apply(errors, res.errors || []);
       }
+      var rejected = {};
+      errors.forEach(function (e) { rejected[e.row] = true; });
+      var sentIds = {};
+      sendRows.forEach(function (r) { if (!rejected[r.row] && idByRow[r.row]) sentIds[r.row] = idByRow[r.row]; });
+      var detailRes = kdPushDetails_(runId, detail, sentIds);
       var fin = kmRpc_('finalize_kotoba_push', { p_run_id: runId, p_expected_rows: sendRows.length - errors.length });
     } catch (err) {
       try { kmRpc_('abort_kotoba_push', { p_run_id: runId, p_reason: 'push_failed' }); } catch (ignored) { }
@@ -271,7 +305,7 @@ function kmPushAll() {
     var marks = built.issues.concat(errors.map(function (e) {
       return { rowNo: e.row, col: KM_COL.word, msg: e.message };
     }));
-    kmMarkIssues_(sheet, values.length, marks);
+    kmMarkIssues_(sheet, values.length, marks.concat(detail.masterIssues));
 
     // Tulis ID baru ke kolom A (hanya sel kosong).
     var idRange = sheet.getRange(KM_DATA_START_ROW, 1, values.length, 1);
@@ -283,8 +317,6 @@ function kmPushAll() {
     }
     if (newIds) idRange.setValues(idValues);
 
-    var sync = kmSyncWebApp_();
-    var remap = kmRpc_('remap_kotoba_history');
 
     var skipped = {};
     marks.forEach(function (m) { skipped[m.rowNo] = true; });
@@ -294,31 +326,12 @@ function kmPushAll() {
       dilewati: Object.keys(skipped).length,
       baru: totals.inserted, berubah: totals.updated, tetap: totals.unchanged,
       dinonaktifkan: fin.deactivated,
-      webApp: sync,
-      riwayatDipindah: remap.answer_history + remap.flashcard_history + remap.card_state,
+      detail: detailRes,
       catatan: Object.keys(skipped).length ? 'Baris merah dilewati; lihat catatan di selnya.' : ''
     };
   } finally {
     lock.releaseLock();
   }
-}
-
-/** Salin isi tabel kotoba ke tabel yang dibaca web app, per rentang lesson. */
-function kmSyncWebApp_() {
-  var total = { lessons: 0, soal: 0, kartu: 0, dihapus: 0 };
-  for (var from = 1; from <= KM_SYNC_MAX_LESSON; from += KM_SYNC_CHUNK) {
-    var r = kmRpc_('sync_kotoba_legacy', { p_from_lesson: from, p_to_lesson: from + KM_SYNC_CHUNK - 1 });
-    total.lessons += r.lessons || 0;
-    total.soal += r.questions_upserted || 0;
-    total.kartu += r.cards_upserted || 0;
-    total.dihapus += (r.questions_deleted || 0) + (r.cards_deleted || 0);
-  }
-  return total;
-}
-
-function kmSyncWebApp() {
-  requireSupabaseOperator_();
-  return kmSyncWebApp_();
 }
 
 /* ---------------- menu ---------------- */
@@ -328,7 +341,7 @@ function addKotobaMasterMenu_() {
     .addItem('Validasi Sheet', 'kmValidateFromMenu')
     .addItem('Push Semua → Supabase', 'kmPushAllFromMenu')
     .addSeparator()
-    .addItem('Sinkron Ulang Web App', 'kmSyncFromMenu')
+    .addItem('Siapkan Detail Kamus (kolom & sheet)', 'kmSetupDetailFromMenu')
     .addToUi();
 }
 
@@ -349,4 +362,3 @@ function kmAlert_(title, fn) {
 
 function kmValidateFromMenu() { kmAlert_('Validasi Kotoba Master', kmValidateSheet); }
 function kmPushAllFromMenu() { kmAlert_('Push Kotoba Master', kmPushAll); }
-function kmSyncFromMenu() { kmAlert_('Sinkron Web App', kmSyncWebApp); }
