@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { getSupabaseClient } from './client';
+import { fetchCardsBySourceIds, fetchLessonMeta, fetchQuestionsBySourceIds } from './contentRepo';
 import { CHUNK_CONCURRENCY, mapLimit } from '@/lib/mapLimit';
 import { getRuntimeUsername } from '../runtimeUser';
 import { getLessonIndex, legacyLessonMap, lessonForAttempt, type LessonRef } from './lessonResolve';
@@ -172,30 +173,18 @@ async function fetchQuestionMeta(sourceIds: string[]): Promise<Map<string, Quest
   const unique = [...new Set(sourceIds.filter(Boolean))];
   const out = new Map<string, QuestionMeta>();
   if (!unique.length) return out;
-  const sb = getSupabaseClient();
 
-  const pages = await mapLimit(chunks(unique), CHUNK_CONCURRENCY, async (group) => sb
-    .from('questions')
-    .select('source_id, prompt, section, lesson_id, lessons(category, lesson_number)')
-    .in('source_id', group));
-  for (const { data, error } of pages) {
-    if (error) throw new Error(`[fetchQuestionMeta] ${error.message}`);
-    for (const raw of data ?? []) {
-      const row = raw as unknown as {
-        source_id: string;
-        prompt: string;
-        section: string;
-        lessons?: { category?: LearningCategory; lesson_number?: number } | Array<{ category?: LearningCategory; lesson_number?: number }> | null;
-      };
-      const rel = Array.isArray(row.lessons) ? row.lessons[0] : row.lessons;
-      out.set(row.source_id, {
-        sourceId: row.source_id,
-        prompt: row.prompt ?? '',
-        section: row.section ?? '',
-        category: rel?.category ?? '',
-        lessonNumber: safeNumber(rel?.lesson_number),
-      });
-    }
+  const rows = await fetchQuestionsBySourceIds(unique);
+  const lessons = await fetchLessonMeta(rows.map((r) => r.lesson_id));
+  for (const row of rows) {
+    const rel = lessons.get(row.lesson_id);
+    out.set(row.source_id, {
+      sourceId: row.source_id,
+      prompt: row.prompt ?? '',
+      section: row.section ?? '',
+      category: (rel?.category ?? '') as LearningCategory,
+      lessonNumber: safeNumber(rel?.lesson_number),
+    });
   }
   return out;
 }
@@ -204,33 +193,19 @@ async function fetchCardMeta(sourceIds: string[]): Promise<Map<string, CardMeta>
   const unique = [...new Set(sourceIds.filter(Boolean))];
   const out = new Map<string, CardMeta>();
   if (!unique.length) return out;
-  const sb = getSupabaseClient();
 
-  const pages = await mapLimit(chunks(unique), CHUNK_CONCURRENCY, async (group) => sb
-    .from('flashcards')
-    .select('source_id, front, back, lesson_id, lessons(category, lesson_number)')
-    .in('source_id', group));
-  for (const { data, error } of pages) {
-    if (error) throw new Error(`[fetchCardMeta] ${error.message}`);
-    for (const raw of data ?? []) {
-      const row = raw as unknown as {
-        source_id: string;
-        front: Record<string, string> | string | null;
-        back: Record<string, string> | string | null;
-        lessons?: { category?: string; lesson_number?: number } | Array<{ category?: string; lesson_number?: number }> | null;
-      };
-      const front = typeof row.front === 'object' && row.front ? row.front : {};
-      const back = typeof row.back === 'object' && row.back ? row.back : {};
-      const rel = Array.isArray(row.lessons) ? row.lessons[0] : row.lessons;
-      out.set(row.source_id, {
-        sourceId: row.source_id,
-        front: typeof row.front === 'string' ? row.front : front.depan ?? '',
-        reading: typeof row.back === 'string' ? null : back.hiragana ?? null,
-        meaning: typeof row.back === 'string' ? row.back : back.arti ?? back.fungsi ?? null,
-        category: rel?.category ?? '',
-        lessonNumber: safeNumber(rel?.lesson_number),
-      });
-    }
+  const rows = await fetchCardsBySourceIds(unique);
+  const lessons = await fetchLessonMeta(rows.map((r) => r.lesson_id));
+  for (const row of rows) {
+    const rel = lessons.get(row.lesson_id);
+    out.set(row.source_id, {
+      sourceId: row.source_id,
+      front: row.front.depan ?? '',
+      reading: row.back.hiragana ?? null,
+      meaning: row.back.arti ?? row.back.fungsi ?? null,
+      category: rel?.category ?? '',
+      lessonNumber: safeNumber(rel?.lesson_number),
+    });
   }
   return out;
 }

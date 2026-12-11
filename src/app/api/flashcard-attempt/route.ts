@@ -2,6 +2,7 @@ import { getSupabaseClient } from '@/server/supabase/client';
 import { getRuntimeUsername } from '@/server/runtimeUser';
 import { applyFsrsReview, type FsrsStateInput } from '@/lib/fsrs';
 import { resolveLesson, type LessonRef } from '@/server/supabase/lessonResolve';
+import { fetchCardsBySourceIds } from '@/server/supabase/contentRepo';
 import type { FlashAttemptSubmission } from '@/lib/runtimeDtos';
 
 function writesEnabled() {
@@ -77,13 +78,9 @@ export async function POST(request: Request) {
     if (payload.kategori === 'kotoba' || payload.kategori === 'bunpou') {
       lesson = await resolveLesson(payload.lessonId, payload.kategori, Number(payload.nomor) || 1);
       if (!lesson) return Response.json({ ok: false, error: 'LESSON_NOT_FOUND' }, { status: 400 });
-      const { data: validCards, error: validErr } = await sb
-        .from('flashcards')
-        .select('source_id')
-        .in('source_id', cardIds)
-        .eq('lesson_id', lesson.id);
-      if (validErr) throw new Error(validErr.message);
-      const validIds = new Set((validCards ?? []).map((row) => String(row.source_id)));
+      const lessonId = lesson.id;
+      const validCards = await fetchCardsBySourceIds(cardIds);
+      const validIds = new Set(validCards.filter((row) => row.lesson_id === lessonId).map((row) => row.source_id));
       if (validIds.size !== cardIds.length || cardIds.some((id) => !validIds.has(id))) {
         return Response.json({ ok: false, error: 'CARD_NOT_IN_LESSON' }, { status: 400 });
       }

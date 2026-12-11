@@ -3,8 +3,8 @@ import 'server-only';
 
 import { cache } from 'react';
 import { getSupabaseClient } from './client';
+import { fetchKotobaQuestionsForLessons, fetchQuestionsBySourceIds } from './contentRepo';
 import { getRuntimeUsername } from '../runtimeUser';
-import { inFilterChunks } from '@/lib/inFilterChunks';
 import { KOTOBA_SECTIONS } from '@/lib/contentReports';
 import type { KotobaDashboardStats } from '@/lib/types';
 import type { QuizOption, QuizQuestion, QuizSessionData } from '@/lib/quizTypes';
@@ -61,15 +61,7 @@ export async function getWeakWordsQuizSession(studyLevel: string): Promise<QuizS
   const stats = await getKotobaStats(studyLevel);
   const words = stats?.weak ?? [];
   const sourceIds = words.flatMap((w) => KOTOBA_SECTIONS.map((s) => `${w.id}:${s.key}`));
-  const sb = getSupabaseClient();
-  const groups = await Promise.all(inFilterChunks(sourceIds).map(async (ids) => {
-    const { data, error } = await sb
-      .from('questions')
-      .select('id, source_id, prompt, section, question_index, question_options (id, option_index, text, is_correct, explanation)')
-      .in('source_id', ids);
-    if (error) throw new Error(`[getWeakWordsQuizSession] ${error.message}`);
-    return data ?? [];
-  }));
+  const groups = [await fetchQuestionsBySourceIds(sourceIds)];
 
   type Row = {
     id: string; source_id: string; prompt: string; section: string; question_index: number;
@@ -136,25 +128,9 @@ export async function getMiniTestSession(studyLevel: string): Promise<QuizSessio
   const pool = studied.length >= 3 ? studied : levelLessons;
 
   // Pass 1: ids only, per part, from a handful of random lessons in the pool.
-  const pickedIds = (await Promise.all(MINI_TEST_PARTS.map(async ({ section }) => {
-    const { data, error } = await sb
-      .from('questions')
-      .select('id')
-      .in('lesson_id', pickRandom(pool, 8))
-      .eq('section', section)
-      .limit(1000);
-    if (error) throw new Error(`[getMiniTestSession:${section}] ${error.message}`);
-    return pickRandom((data ?? []).map((q) => String(q.id)), MINI_TEST_PER_PART);
-  }))).flat();
-
-  // Pass 2: full rows for the ~20 chosen questions.
-  const { data: rows, error } = pickedIds.length
-    ? await sb
-      .from('questions')
-      .select('id, source_id, prompt, section, question_index, question_options (id, option_index, text, is_correct, explanation)')
-      .in('id', pickedIds)
-    : { data: [], error: null };
-  if (error) throw new Error(`[getMiniTestSession:questions] ${error.message}`);
+  // Per part: questions from a handful of random lessons in the pool, then 5 at random.
+  const rows = (await Promise.all(MINI_TEST_PARTS.map(async ({ section }) =>
+    pickRandom(await fetchKotobaQuestionsForLessons(pickRandom(pool, 8), section), MINI_TEST_PER_PART)))).flat();
 
   type Row = {
     id: string; source_id: string; prompt: string; section: string; question_index: number;

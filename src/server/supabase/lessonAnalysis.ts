@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { getSupabaseClient } from './client';
+import { fetchQuestionsBySourceIds } from './contentRepo';
 import { CHUNK_CONCURRENCY, mapLimit } from '@/lib/mapLimit';
 import { getAppSettings } from './settings';
 import { getRuntimeUsername } from '../runtimeUser';
@@ -141,14 +142,8 @@ async function fetchQuestionMeta(sourceIds: string[]): Promise<Map<string, Quest
   const ids = [...new Set(sourceIds.filter(Boolean))];
   const map = new Map<string, QuestionMeta>();
   if (!ids.length) return map;
-  const sb = getSupabaseClient();
-  const pages = await mapLimit(chunk(ids), CHUNK_CONCURRENCY, async (group) => sb
-    .from('questions')
-    .select('source_id, prompt, section')
-    .in('source_id', group));
-  for (const { data, error } of pages) {
-    if (error) throw new Error(`[getLessonAnalysis:questions] ${error.message}`);
-    for (const row of (data ?? []) as QuestionMeta[]) map.set(row.source_id, row);
+  for (const row of await fetchQuestionsBySourceIds(ids)) {
+    map.set(row.source_id, { source_id: row.source_id, prompt: row.prompt, section: row.section } as QuestionMeta);
   }
   return map;
 }

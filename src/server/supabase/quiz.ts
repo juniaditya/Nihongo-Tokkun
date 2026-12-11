@@ -2,6 +2,7 @@
 import 'server-only';
 
 import { getSupabaseClient } from './client';
+import { fetchLessonQuestions, fetchLessonSections } from './contentRepo';
 import type { QuizSessionData, QuizQuestion, QuizOption, QuizPassage } from '@/lib/quizTypes';
 
 
@@ -46,39 +47,8 @@ export async function getQuizSession(
     throw new Error(`[getQuizSession:lesson] ${lessonErr.message}`);
   }
 
-  // 2. Fetch questions with options
-  //    DB columns: id, lesson_id, source_id, prompt, section, question_index, passage_id
-  //    Options: id, question_id, option_index, text, is_correct, explanation
-  let questionQuery = sb
-    .from('questions')
-    .select(`
-      id,
-      source_id,
-      prompt,
-      section,
-      question_index,
-      passage_id,
-      question_options (
-        id,
-        question_id,
-        option_index,
-        text,
-        is_correct,
-        explanation
-      )
-    `)
-    .eq('lesson_id', lessonId)
-    .order('section')
-    .order('question_index');
-
-  if (section) {
-    questionQuery = questionQuery.eq('section', section);
-  }
-
-  const { data: rawQuestionRows, error: questionsErr } = await questionQuery;
-  if (questionsErr) throw new Error(`[getQuizSession:questions] ${questionsErr.message}`);
-
-  let questionRows = rawQuestionRows ?? [];
+  // 2. Fetch questions with options (Kotoba from kotoba_*, Bunpou/Dokkai from legacy tables)
+  let questionRows = await fetchLessonQuestions(lessonId, String(lessonRow.category), section);
   if (mode === 'mixed') {
     if (lessonRow.category !== 'kotoba') {
       throw new Error('[getQuizSession] Mixed mode hanya tersedia untuk Kotoba.');
@@ -103,17 +73,7 @@ export async function getQuizSession(
 
   // 3. Derive available sections from ALL questions in lesson (not filtered)
   //    We always query full section list for the SectionPicker
-  const { data: allSectionRows, error: secErr } = await sb
-    .from('questions')
-    .select('section')
-    .eq('lesson_id', lessonId)
-    .order('section');
-
-  if (secErr) throw new Error(`[getQuizSession:sections] ${secErr.message}`);
-
-  const availableSections = [
-    ...new Set((allSectionRows ?? []).map((r) => r.section as string)),
-  ];
+  const availableSections = await fetchLessonSections(lessonId, String(lessonRow.category));
 
   // 4. Collect passage IDs referenced by questions
   const passageIds = [

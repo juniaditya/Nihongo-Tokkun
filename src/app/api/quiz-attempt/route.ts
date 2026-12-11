@@ -1,6 +1,7 @@
 import { getSupabaseClient } from "@/server/supabase/client";
 import { getRuntimeUsername } from "@/server/runtimeUser";
 import { resolveLesson } from "@/server/supabase/lessonResolve";
+import { fetchQuestionsBySourceIds } from "@/server/supabase/contentRepo";
 import type { QuizAttemptSubmission } from "@/lib/runtimeDtos";
 
 function writesEnabled() {
@@ -31,20 +32,10 @@ export async function POST(request: Request) {
     }
 
     const sb = getSupabaseClient();
-    const { data: questions, error: qErr } = await sb
-      .from('questions')
-      .select('source_id, section, lesson_id, question_options(text, is_correct)')
-      .in('source_id', sourceIds);
-    if (qErr) throw new Error(qErr.message);
+    const questions = await fetchQuestionsBySourceIds(sourceIds);
 
     const bySource = new Map<string, { section: string; options: Array<{ text: string; is_correct: boolean }> }>();
-    for (const raw of questions ?? []) {
-      const row = raw as unknown as {
-        source_id: string;
-        section: string;
-        lesson_id: string;
-        question_options: Array<{ text: string; is_correct: boolean }>;
-      };
+    for (const row of questions) {
       if (row.lesson_id !== lesson.id) {
         return Response.json({ ok: false, error: 'QUESTION_NOT_IN_LESSON' }, { status: 400 });
       }

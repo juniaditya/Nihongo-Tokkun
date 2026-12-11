@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { getSupabaseClient } from './client';
+import { fetchCardsBySourceIds, fetchLessonCards } from './contentRepo';
 import { CHUNK_CONCURRENCY, mapLimit } from '@/lib/mapLimit';
 import { inFilterChunks } from '@/lib/inFilterChunks';
 import { fetchAllPages } from '@/lib/fetchAllPages';
@@ -61,15 +62,9 @@ export async function getFlashcardSessionForLesson(lessonId: string): Promise<Fl
   const category = String(lesson.category) as LearningCategory;
   if (category !== 'kotoba' && category !== 'bunpou') return null;
 
-  const { data, error } = await sb
-    .from('flashcards')
-    .select('source_id, section, front, back')
-    .eq('lesson_id', lessonId)
-    .in('section', ['latihan', 'flashcard'])
-    .order('source_id');
-  if (error) throw new Error(`[getFlashcardSessionForLesson:cards] ${error.message}`);
+  const data = (await fetchLessonCards(lessonId, category)).filter((row) => row.section === 'latihan' || row.section === 'flashcard');
 
-  const cards: FlashcardSessionCard[] = (data ?? []).map((row) => {
+  const cards: FlashcardSessionCard[] = data.map((row) => {
     const front = asObject(row.front);
     const back = asObject(row.back);
     const sourceId = String(row.source_id);
@@ -267,14 +262,11 @@ export async function getReviewFlashcardSession(): Promise<FlashcardSessionData>
 
   // Chunked so long Japanese source ids never overflow the response headers (see inFilterChunks).
   const fetchCourseCards = async () => {
-    const data: Array<{ source_id: string; front: unknown; back: unknown }> = [];
-    const results = await mapLimit(inFilterChunks(courseIds), CHUNK_CONCURRENCY,
-      async (group) => sb.from('flashcards').select('source_id, front, back').in('source_id', group));
-    for (const result of results) {
-      if (result.error) return { data, error: result.error };
-      data.push(...(result.data ?? []));
+    try {
+      return { data: await fetchCardsBySourceIds(courseIds), error: null };
+    } catch (err) {
+      return { data: [], error: { message: err instanceof Error ? err.message : String(err) } };
     }
-    return { data, error: null };
   };
   const fetchUserCards = async () => {
     const data: Array<{ card_id: string; kotoba: string | null; cara_baca: string | null; arti: string | null; penjelasan: string | null }> = [];

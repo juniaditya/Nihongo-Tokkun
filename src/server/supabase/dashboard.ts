@@ -2,6 +2,7 @@
 import 'server-only';
 
 import { getSupabaseClient } from './client';
+import { fetchContentCounts } from './contentRepo';
 import { getLearningSummary } from './learning';
 import { getAppSettings, getStudyLevel } from './settings';
 import type { DashboardSummary, LearningCategory } from '@/lib/types';
@@ -23,20 +24,15 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
   const sb = getSupabaseClient();
   // getStudyLevel is request-cached, so this runs alongside the batch below.
   const kotobaStatsPromise = getStudyLevel().then(getKotobaStats);
-  const [{ passThreshold: pass }, studyLevel, learning, lessonsRes, questionsCnt, flashcardsCnt, passagesCnt] = await Promise.all([
+  const [{ passThreshold: pass }, studyLevel, learning, lessonsRes, contentCounts] = await Promise.all([
     getAppSettings(),
     getStudyLevel(),
     getLearningSummary(),
     sb.from('lessons').select('id, category, lesson_number, courses(code)'),
-    sb.from('questions').select('*', { count: 'exact', head: true }),
-    sb.from('flashcards').select('*', { count: 'exact', head: true }),
-    sb.from('passages').select('*', { count: 'exact', head: true }),
+    fetchContentCounts(),
   ]);
 
   if (lessonsRes.error) throw new Error(`[getDashboardSummary:lessons] ${lessonsRes.error.message}`);
-  if (questionsCnt.error) throw new Error(`[getDashboardSummary:questions] ${questionsCnt.error.message}`);
-  if (flashcardsCnt.error) throw new Error(`[getDashboardSummary:flashcards] ${flashcardsCnt.error.message}`);
-  if (passagesCnt.error) throw new Error(`[getDashboardSummary:passages] ${passagesCnt.error.message}`);
 
   type LessonRow = { id: string; category: LearningCategory; lesson_number: number; courses?: { code?: string } | Array<{ code?: string }> | null };
   // Unit mastery counts only the lessons of the user's study level.
@@ -85,9 +81,9 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     ...learning,
     kotobaStats: await kotobaStatsPromise,
     totalLessons: lessons.length,
-    totalQuestions: questionsCnt.count ?? 0,
-    totalFlashcards: flashcardsCnt.count ?? 0,
-    totalPassages: passagesCnt.count ?? 0,
+    totalQuestions: contentCounts.questions,
+    totalFlashcards: contentCounts.flashcards,
+    totalPassages: contentCounts.passages,
     lessonsByCategory,
     categoryMastery: mastery,
   };

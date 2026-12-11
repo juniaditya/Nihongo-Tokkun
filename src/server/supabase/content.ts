@@ -2,7 +2,7 @@
 import 'server-only';
 
 import { getSupabaseClient } from './client';
-import { fetchAllPages } from '@/lib/fetchAllPages';
+import { fetchAllSearchCards, fetchKotobaLessonCounts, fetchLessonCards, fetchLessonMeta, fetchLessonQuestions } from './contentRepo';
 import {
   CourseSummary,
   LessonSummary,
@@ -90,10 +90,10 @@ export async function getLessons(
 
   if (category) query = query.eq('category', category);
 
-  const { data, error } = await query;
+  const [{ data, error }, kotobaCounts] = await Promise.all([query, fetchKotobaLessonCounts()]);
   if (error) throw new Error(`[getLessons] ${error.message}`);
 
-  return (data ?? []).map((row) => ({
+  return (data ?? []).map((row) => withKotobaCounts({
     id: row.id,
     courseId: `${courseCode(row.courses as CourseRel) ?? ''}__${row.category}__${row.lesson_number}`,
     sourceId: row.id, // lessons has no source_id — use UUID as surrogate
@@ -104,7 +104,14 @@ export async function getLessons(
     questionCount: (row.questions as unknown as { count: number }[])?.[0]?.count ?? 0,
     flashcardCount: (row.flashcards as unknown as { count: number }[])?.[0]?.count ?? 0,
     passageCount: (row.passages as unknown as { count: number }[])?.[0]?.count ?? 0,
-  }));
+  }, kotobaCounts));
+}
+
+/** Kotoba content lives in the kotoba_* tables; legacy count embeds only cover Bunpou/Dokkai. */
+function withKotobaCounts(lesson: LessonSummary, counts: Map<string, { cards: number; questions: number }>): LessonSummary {
+  if (lesson.category !== 'kotoba') return lesson;
+  const c = counts.get(lesson.id);
+  return { ...lesson, questionCount: c?.questions ?? 0, flashcardCount: c?.cards ?? 0 };
 }
 
 /**
@@ -132,7 +139,8 @@ export async function getLessonById(id: string): Promise<LessonSummary | null> {
     throw new Error(`[getLessonById] ${error.message}`);
   }
 
-  return {
+  const kotobaCounts = data.category === 'kotoba' ? await fetchKotobaLessonCounts() : new Map();
+  return withKotobaCounts({
     id: data.id,
     courseId: `${courseCode(data.courses as CourseRel) ?? ''}__${data.category}__${data.lesson_number}`,
     sourceId: data.id,
@@ -143,7 +151,7 @@ export async function getLessonById(id: string): Promise<LessonSummary | null> {
     questionCount: (data.questions as unknown as { count: number }[])?.[0]?.count ?? 0,
     flashcardCount: (data.flashcards as unknown as { count: number }[])?.[0]?.count ?? 0,
     passageCount: (data.passages as unknown as { count: number }[])?.[0]?.count ?? 0,
-  };
+  }, kotobaCounts);
 }
 
 // --- Full Lesson Content -------------------------------------------
@@ -157,9 +165,9 @@ export async function getLessonContent(lessonId: string): Promise<LessonContent 
   if (!lesson) return null;
 
   const [questions, passages, flashcards] = await Promise.all([
-    getQuestionsForLesson(lessonId),
+    getQuestionsForLesson(lessonId, lesson.category),
     getPassagesForLesson(lessonId),
-    getFlashcardsForLesson(lessonId),
+    getFlashcardsForLesson(lessonId, lesson.category),
   ]);
 
   return { lesson, questions, passages, flashcards };
@@ -171,32 +179,8 @@ export async function getLessonContent(lessonId: string): Promise<LessonContent 
  * Schema: questions.prompt (not .text), ordered by section + question_index.
  * explanation lives on question_options rows, not on questions itself.
  */
-async function getQuestionsForLesson(lessonId: string): Promise<Question[]> {
-  const sb = getSupabaseClient();
-  const { data, error } = await sb
-    .from('questions')
-    .select(`
-      id,
-      lesson_id,
-      source_id,
-      prompt,
-      section,
-      question_index,
-      question_options (
-        id,
-        question_id,
-        text,
-        is_correct,
-        explanation,
-        option_index
-      )
-    `)
-    .eq('lesson_id', lessonId)
-    .order('section')
-    .order('question_index');
-
-  if (error) throw new Error(`[getQuestionsForLesson] ${error.message}`);
-
+async function getQuestionsForLesson(lessonId: string, category: string): Promise<Question[]> {
+  const data = await fetchLessonQuestions(lessonId, category);
   return (data ?? []).map((q) => ({
     id: q.id,
     lessonId: q.lesson_id,
@@ -269,16 +253,8 @@ async function getPassagesForLesson(lessonId: string): Promise<Passage[]> {
  *
  * Maps to UI Flashcard contract.
  */
-async function getFlashcardsForLesson(lessonId: string): Promise<Flashcard[]> {
-  const sb = getSupabaseClient();
-  const { data, error } = await sb
-    .from('flashcards')
-    .select('id, lesson_id, source_id, section, front, back')
-    .eq('lesson_id', lessonId)
-    .order('id');
-
-  if (error) throw new Error(`[getFlashcardsForLesson] ${error.message}`);
-
+async function getFlashcardsForLesson(lessonId: string, category: string): Promise<Flashcard[]> {
+  const data = await fetchLessonCards(lessonId, category);
   return (data ?? []).map((f) => {
     const frontObj = f.front as Record<string, string> | null;
     const backObj  = f.back  as Record<string, string> | null;
@@ -311,26 +287,12 @@ async function getFlashcardsForLesson(lessonId: string): Promise<Flashcard[]> {
  * The browser filters this list instantly without another round-trip.
  */
 export async function getSearchCards(): Promise<SearchCard[]> {
-  const sb = getSupabaseClient();
-  // ~2.9k rows: page past PostgREST's 1000-row cap so Search sees every card.
-  const { data, error } = await fetchAllPages((from, to) => sb
-    .from('flashcards')
-    .select('source_id, section, front, back, lessons(category, lesson_number, label, courses(code))')
-    .in('section', ['latihan', 'flashcard'])
-    .order('source_id')
-    .order('id')
-    .range(from, to));
+  const cards = await fetchAllSearchCards();
+  const lessonMeta = await fetchLessonMeta(cards.map((c) => c.lesson_id));
 
-  if (error) throw new Error(`[getSearchCards] ${error.message}`);
-
-  return (data ?? []).flatMap((raw) => {
-    const row = raw as unknown as {
-      source_id: string;
-      front: Record<string, string> | string | null;
-      back: Record<string, string> | string | null;
-      lessons?: { category?: string; lesson_number?: number; label?: string | null; courses?: CourseRel } | Array<{ category?: string; lesson_number?: number; label?: string | null; courses?: CourseRel }> | null;
-    };
-    const lesson = Array.isArray(row.lessons) ? row.lessons[0] : row.lessons;
+  return cards.flatMap((row) => {
+    const meta = lessonMeta.get(row.lesson_id);
+    const lesson = meta ? { category: meta.category, lesson_number: meta.lesson_number, label: meta.label, courses: { code: meta.level ?? undefined } } : null;
     if (!lesson || (lesson.category !== 'kotoba' && lesson.category !== 'bunpou')) return [];
     const frontObj = typeof row.front === 'object' && row.front ? row.front : {};
     const backObj = typeof row.back === 'object' && row.back ? row.back : {};
